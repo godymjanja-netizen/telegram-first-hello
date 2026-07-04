@@ -1,0 +1,116 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { listBotUsers, adjustUserBalance } from "@/lib/admin.functions";
+
+export const Route = createFileRoute("/_authenticated/admin/users")({
+  component: UsersPage,
+});
+
+function UsersPage() {
+  const qc = useQueryClient();
+  const listFn = useServerFn(listBotUsers);
+  const adjFn = useServerFn(adjustUserBalance);
+  const { data: users = [] } = useQuery({
+    queryKey: ["bot-users"],
+    queryFn: () => listFn(),
+  });
+
+  const adjust = useMutation({
+    mutationFn: (input: any) => adjFn({ data: input }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["bot-users"] });
+      toast.success("Balance updated");
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Failed"),
+  });
+
+  return (
+    <div>
+      <h1 className="text-2xl font-semibold">Users</h1>
+      <div className="mt-6 overflow-hidden rounded-lg border bg-card">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/50 text-left">
+            <tr>
+              <th className="px-4 py-2 font-medium">Telegram</th>
+              <th className="px-4 py-2 font-medium">Name</th>
+              <th className="px-4 py-2 font-medium">Balance</th>
+              <th className="px-4 py-2 font-medium">Adjust ($)</th>
+              <th className="px-4 py-2"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {users.length === 0 && (
+              <tr>
+                <td colSpan={5} className="px-4 py-6 text-center text-muted-foreground">
+                  No bot users yet.
+                </td>
+              </tr>
+            )}
+            {users.map((u: any) => (
+              <UserRow
+                key={u.id}
+                user={u}
+                onAdjust={(delta) =>
+                  adjust.mutate({ user_id: u.id, delta_usd: delta })
+                }
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function UserRow({
+  user,
+  onAdjust,
+}: {
+  user: any;
+  onAdjust: (delta: number) => void;
+}) {
+  const [delta, setDelta] = useState("");
+  return (
+    <tr className="border-t">
+      <td className="px-4 py-2">
+        <div className="font-mono text-xs">{user.telegram_id}</div>
+        {user.username && (
+          <div className="text-xs text-muted-foreground">@{user.username}</div>
+        )}
+      </td>
+      <td className="px-4 py-2">{user.first_name ?? "—"}</td>
+      <td className="px-4 py-2 font-medium">
+        ${Number(user.balance_usd).toFixed(2)}
+      </td>
+      <td className="px-4 py-2">
+        <Input
+          type="number"
+          step="0.01"
+          className="w-28"
+          placeholder="+10 or -5"
+          value={delta}
+          onChange={(e) => setDelta(e.target.value)}
+        />
+      </td>
+      <td className="px-4 py-2 text-right">
+        <Button
+          size="sm"
+          disabled={!delta}
+          onClick={() => {
+            const n = Number(delta);
+            if (!Number.isFinite(n) || n === 0) return;
+            onAdjust(n);
+            setDelta("");
+          }}
+        >
+          Apply
+        </Button>
+      </td>
+    </tr>
+  );
+}
