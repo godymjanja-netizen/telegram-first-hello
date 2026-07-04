@@ -297,7 +297,7 @@ async function handleBuy(
   }
 
   // Deduct balance and create pending order.
-  const newBalance = (balance - price).toFixed(2);
+  const newBalance = Math.round((balance - price) * 100) / 100;
   const { error: updErr } = await supabaseAdmin
     .from("bot_users")
     .update({ balance_usd: newBalance })
