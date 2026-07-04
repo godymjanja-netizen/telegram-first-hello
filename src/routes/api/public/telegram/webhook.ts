@@ -1,11 +1,22 @@
 import { createFileRoute } from "@tanstack/react-router";
+import {
+  sendMessage,
+  answerCallback,
+  editMessage,
+  mainMenuKeyboard,
+  backKeyboard,
+  upsertBotUser,
+  setBotUserState,
+  getSettings,
+  fmtUsd,
+} from "@/lib/telegram.server";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
 export const Route = createFileRoute("/api/public/telegram/webhook")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const token = process.env.TELEGRAM_BOT_TOKEN;
-        if (!token) {
+        if (!process.env.TELEGRAM_BOT_TOKEN) {
           return new Response("Bot token not configured", { status: 500 });
         }
 
@@ -16,39 +27,449 @@ export const Route = createFileRoute("/api/public/telegram/webhook")({
           return Response.json({ ok: true, ignored: "invalid json" });
         }
 
-        const message = update?.message ?? update?.edited_message;
-        const chatId = message?.chat?.id;
-        const text: string = message?.text ?? "";
-
-        if (!chatId) {
-          return Response.json({ ok: true, ignored: true });
-        }
-
-        // Respond immediately to /start
-        if (text.trim().startsWith("/start")) {
-          const res = await fetch(
-            `https://api.telegram.org/bot${token}/sendMessage`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                chat_id: chatId,
-                text: "Bot is online.",
-              }),
-            },
-          );
-          if (!res.ok) {
-            const errText = await res.text();
-            console.error("Telegram sendMessage failed:", res.status, errText);
-            return Response.json(
-              { ok: false, error: errText },
-              { status: 500 },
-            );
+        try {
+          if (update.callback_query) {
+            await handleCallback(update.callback_query);
+          } else if (update.message ?? update.edited_message) {
+            await handleMessage(update.message ?? update.edited_message);
           }
+        } catch (err) {
+          console.error("[telegram webhook] error:", err);
         }
 
+        // Always 200 so Telegram doesn't retry.
         return Response.json({ ok: true });
       },
     },
   },
 });
+
+async function handleMessage(msg: any) {
+  const from = msg.from;
+  const chatId = msg.chat?.id;
+  const text: string = (msg.text ?? "").trim();
+  if (!from || !chatId) return;
+
+  const botUser = await upsertBotUser(from);
+
+  // Handle multi-step states first (unless user typed a command)
+  if (!text.startsWith("/")) {
+    if (botUser.state === "awaiting_tx") {
+      await handleTxSubmission(botUser, chatId, text);
+      return;
+    }
+    if (botUser.state === "awaiting_contact") {
+      await handleContactMessage(botUser, chatId, text);
+      return;
+    }
+  }
+
+  if (text === "/start" || text === "/menu") {
+    const settings = await getSettings();
+    await sendMessage(
+      chatId,
+      `${settings.welcome_message}\n\nHi ${escapeHtml(from.first_name ?? "there")}! Choose an option:`,
+      { reply_markup: mainMenuKeyboard() },
+    );
+    return;
+  }
+
+  if (text === "/cancel") {
+    await setBotUserState(botUser.id, "idle");
+    await sendMessage(chatId, "Cancelled.", { reply_markup: mainMenuKeyboard() });
+    return;
+  }
+
+  // Fallback
+  await sendMessage(chatId, "Use the menu below:", {
+    reply_markup: mainMenuKeyboard(),
+  });
+}
+
+async function handleCallback(cb: any) {
+  const from = cb.from;
+  const chatId = cb.message?.chat?.id;
+  const messageId = cb.message?.message_id;
+  const data: string = cb.data ?? "";
+  if (!from || !chatId || !messageId) return;
+
+  const botUser = await upsertBotUser(from);
+  await answerCallback(cb.id);
+
+  const [ns, arg] = data.split(":");
+
+  if (ns === "menu") {
+    switch (arg) {
+      case "main":
+        return showMain(chatId, messageId, botUser, from);
+      case "browse":
+        return showCategories(chatId, messageId);
+      case "balance":
+        return editMessage(
+          chatId,
+          messageId,
+          `💰 <b>Balance</b>\n\n${fmtUsd(botUser.balance_usd)}`,
+          { reply_markup: backKeyboard() },
+        );
+      case "profile": {
+        const { count } = await supabaseAdmin
+          .from("orders")
+          .select("*", { count: "exact", head: true })
+          .eq("user_id", botUser.id);
+        return editMessage(
+          chatId,
+          messageId,
+          `👤 <b>Profile</b>\n\n` +
+            `Name: ${escapeHtml(botUser.first_name ?? "-")}\n` +
+            `Username: ${botUser.username ? "@" + escapeHtml(botUser.username) : "-"}\n` +
+            `Telegram ID: <code>${botUser.telegram_id}</code>\n` +
+            `Balance: ${fmtUsd(botUser.balance_usd)}\n` +
+            `Total orders: ${count ?? 0}`,
+          { reply_markup: backKeyboard() },
+        );
+      }
+      case "orders":
+        return showOrders(chatId, messageId, botUser.id);
+      case "deposit":
+        return showDeposit(chatId, messageId, botUser.id);
+      case "contact":
+        await setBotUserState(botUser.id, "awaiting_contact");
+        return editMessage(
+          chatId,
+          messageId,
+          `📩 <b>Contact Admin</b>\n\nType your message and send it. Use /cancel to abort.`,
+          { reply_markup: backKeyboard() },
+        );
+    }
+  }
+
+  if (ns === "cat") {
+    return showProducts(chatId, messageId, arg);
+  }
+
+  if (ns === "prod") {
+    return showProductDetail(chatId, messageId, arg);
+  }
+
+  if (ns === "buy") {
+    return handleBuy(botUser, chatId, messageId, arg);
+  }
+}
+
+async function showMain(
+  chatId: number,
+  messageId: number,
+  _botUser: any,
+  from: any,
+) {
+  const settings = await getSettings();
+  await editMessage(
+    chatId,
+    messageId,
+    `${settings.welcome_message}\n\nHi ${escapeHtml(from.first_name ?? "there")}! Choose an option:`,
+    { reply_markup: mainMenuKeyboard() },
+  );
+}
+
+async function showCategories(chatId: number, messageId: number) {
+  const { data } = await supabaseAdmin
+    .from("categories")
+    .select("id, name")
+    .eq("active", true)
+    .order("sort_order", { ascending: true })
+    .order("name", { ascending: true });
+
+  if (!data || data.length === 0) {
+    return editMessage(
+      chatId,
+      messageId,
+      "🎁 <b>Gift Cards</b>\n\nNo categories available yet. Please check back later.",
+      { reply_markup: backKeyboard() },
+    );
+  }
+
+  const buttons = data.map((c) => [
+    { text: c.name, callback_data: `cat:${c.id}` },
+  ]);
+  buttons.push([{ text: "⬅️ Main Menu", callback_data: "menu:main" }]);
+  await editMessage(chatId, messageId, "🎁 <b>Choose a category</b>", {
+    reply_markup: { inline_keyboard: buttons },
+  });
+}
+
+async function showProducts(
+  chatId: number,
+  messageId: number,
+  categoryId: string,
+) {
+  const { data: cat } = await supabaseAdmin
+    .from("categories")
+    .select("name")
+    .eq("id", categoryId)
+    .maybeSingle();
+  const { data } = await supabaseAdmin
+    .from("products")
+    .select("id, name, price_usd")
+    .eq("category_id", categoryId)
+    .eq("active", true)
+    .order("name");
+
+  const buttons = (data ?? []).map((p) => [
+    {
+      text: `${p.name} — ${fmtUsd(p.price_usd)}`,
+      callback_data: `prod:${p.id}`,
+    },
+  ]);
+  buttons.push([
+    { text: "⬅️ Categories", callback_data: "menu:browse" },
+    { text: "🏠 Main", callback_data: "menu:main" },
+  ]);
+
+  await editMessage(
+    chatId,
+    messageId,
+    `🎁 <b>${escapeHtml(cat?.name ?? "Products")}</b>\n\n${
+      data && data.length ? "Pick a product:" : "No products available."
+    }`,
+    { reply_markup: { inline_keyboard: buttons } },
+  );
+}
+
+async function showProductDetail(
+  chatId: number,
+  messageId: number,
+  productId: string,
+) {
+  const { data: p } = await supabaseAdmin
+    .from("products")
+    .select("id, name, description, price_usd, category_id")
+    .eq("id", productId)
+    .maybeSingle();
+  if (!p) {
+    return editMessage(chatId, messageId, "Product not found.", {
+      reply_markup: backKeyboard(),
+    });
+  }
+  await editMessage(
+    chatId,
+    messageId,
+    `<b>${escapeHtml(p.name)}</b>\n${escapeHtml(p.description ?? "")}\n\nPrice: <b>${fmtUsd(p.price_usd)}</b>`,
+    {
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: `Buy for ${fmtUsd(p.price_usd)}`, callback_data: `buy:${p.id}` }],
+          [
+            { text: "⬅️ Back", callback_data: `cat:${p.category_id}` },
+            { text: "🏠 Main", callback_data: "menu:main" },
+          ],
+        ],
+      },
+    },
+  );
+}
+
+async function handleBuy(
+  botUser: any,
+  chatId: number,
+  messageId: number,
+  productId: string,
+) {
+  const { data: p } = await supabaseAdmin
+    .from("products")
+    .select("id, name, price_usd, active")
+    .eq("id", productId)
+    .maybeSingle();
+  if (!p || !p.active) {
+    return editMessage(chatId, messageId, "Product unavailable.", {
+      reply_markup: backKeyboard(),
+    });
+  }
+
+  const price = Number(p.price_usd);
+  const balance = Number(botUser.balance_usd);
+  if (balance < price) {
+    return editMessage(
+      chatId,
+      messageId,
+      `❌ Insufficient balance.\n\nPrice: ${fmtUsd(price)}\nBalance: ${fmtUsd(balance)}\n\nUse Deposit BTC to add funds.`,
+      { reply_markup: backKeyboard() },
+    );
+  }
+
+  // Deduct balance and create pending order.
+  const newBalance = (balance - price).toFixed(2);
+  const { error: updErr } = await supabaseAdmin
+    .from("bot_users")
+    .update({ balance_usd: newBalance })
+    .eq("id", botUser.id);
+  if (updErr) {
+    console.error(updErr);
+    return editMessage(chatId, messageId, "Something went wrong. Try again.", {
+      reply_markup: backKeyboard(),
+    });
+  }
+
+  const { data: order, error: ordErr } = await supabaseAdmin
+    .from("orders")
+    .insert({
+      user_id: botUser.id,
+      product_id: p.id,
+      price_usd: price,
+      status: "pending",
+    })
+    .select("*")
+    .single();
+  if (ordErr) {
+    // roll back balance
+    await supabaseAdmin
+      .from("bot_users")
+      .update({ balance_usd: balance })
+      .eq("id", botUser.id);
+    return editMessage(chatId, messageId, "Order could not be created.", {
+      reply_markup: backKeyboard(),
+    });
+  }
+
+  await editMessage(
+    chatId,
+    messageId,
+    `✅ Order placed!\n\n<b>${escapeHtml(p.name)}</b>\nOrder #<code>${order!.id.slice(0, 8)}</code>\n\nAn admin will send your gift card code shortly.`,
+    { reply_markup: backKeyboard() },
+  );
+
+  // Notify admin
+  const settings = await getSettings();
+  if (settings.admin_chat_id) {
+    await sendMessage(
+      settings.admin_chat_id,
+      `🆕 <b>New order</b>\nUser: ${botUser.username ? "@" + botUser.username : botUser.first_name}\nTG ID: <code>${botUser.telegram_id}</code>\nProduct: ${escapeHtml(p.name)}\nPrice: ${fmtUsd(price)}\nOrder: <code>${order!.id}</code>`,
+    );
+  }
+}
+
+async function showOrders(chatId: number, messageId: number, userId: string) {
+  const { data } = await supabaseAdmin
+    .from("orders")
+    .select("id, price_usd, status, created_at, delivered_code, products(name)")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(10);
+
+  if (!data || data.length === 0) {
+    return editMessage(
+      chatId,
+      messageId,
+      "📦 <b>My Orders</b>\n\nNo orders yet.",
+      { reply_markup: backKeyboard() },
+    );
+  }
+
+  const lines = data.map((o: any) => {
+    const status =
+      o.status === "fulfilled"
+        ? "✅"
+        : o.status === "cancelled"
+          ? "❌"
+          : "⏳";
+    const code =
+      o.status === "fulfilled" && o.delivered_code
+        ? `\n   Code: <code>${escapeHtml(o.delivered_code)}</code>`
+        : "";
+    return `${status} ${escapeHtml(o.products?.name ?? "Product")} — ${fmtUsd(o.price_usd)}${code}`;
+  });
+
+  await editMessage(
+    chatId,
+    messageId,
+    `📦 <b>My Orders</b>\n\n${lines.join("\n")}`,
+    { reply_markup: backKeyboard() },
+  );
+}
+
+async function showDeposit(
+  chatId: number,
+  messageId: number,
+  botUserId: string,
+) {
+  const settings = await getSettings();
+  await setBotUserState(botUserId, "awaiting_tx");
+  const addr = settings.btc_address || "(not configured yet — contact admin)";
+  await editMessage(
+    chatId,
+    messageId,
+    `₿ <b>Deposit BTC</b>\n\nSend BTC to:\n<code>${escapeHtml(addr)}</code>\n\nAfter sending, reply here with your <b>transaction hash</b>. An admin will confirm and credit your balance.\n\nSend /cancel to abort.`,
+    { reply_markup: backKeyboard() },
+  );
+}
+
+async function handleTxSubmission(botUser: any, chatId: number, text: string) {
+  const tx = text.trim();
+  if (tx.length < 10 || tx.length > 200) {
+    await sendMessage(
+      chatId,
+      "That doesn't look like a valid transaction hash. Please paste the tx hash, or send /cancel.",
+    );
+    return;
+  }
+
+  await supabaseAdmin.from("deposits").insert({
+    user_id: botUser.id,
+    tx_hash: tx,
+    status: "pending",
+  });
+  await setBotUserState(botUser.id, "idle");
+  await sendMessage(
+    chatId,
+    "✅ Transaction submitted. An admin will review and credit your balance.",
+    { reply_markup: mainMenuKeyboard() },
+  );
+
+  const settings = await getSettings();
+  if (settings.admin_chat_id) {
+    await sendMessage(
+      settings.admin_chat_id,
+      `💰 <b>New deposit pending</b>\nUser: ${botUser.username ? "@" + botUser.username : botUser.first_name}\nTG ID: <code>${botUser.telegram_id}</code>\nTx: <code>${escapeHtml(tx)}</code>`,
+    );
+  }
+}
+
+async function handleContactMessage(
+  botUser: any,
+  chatId: number,
+  text: string,
+) {
+  if (text.length < 1 || text.length > 2000) {
+    await sendMessage(chatId, "Message too long or empty. Try again or /cancel.");
+    return;
+  }
+  const { data: cm } = await supabaseAdmin
+    .from("contact_messages")
+    .insert({ user_id: botUser.id, message: text })
+    .select("id")
+    .single();
+  await setBotUserState(botUser.id, "idle");
+  await sendMessage(chatId, "✅ Message sent to admin. We'll get back to you.", {
+    reply_markup: mainMenuKeyboard(),
+  });
+
+  const settings = await getSettings();
+  if (settings.admin_chat_id) {
+    const ok = await sendMessage(
+      settings.admin_chat_id,
+      `📩 <b>Contact message</b>\nFrom: ${botUser.username ? "@" + botUser.username : botUser.first_name}\nTG ID: <code>${botUser.telegram_id}</code>\n\n${escapeHtml(text)}`,
+    );
+    if (ok && cm?.id) {
+      await supabaseAdmin
+        .from("contact_messages")
+        .update({ forwarded: true })
+        .eq("id", cm.id);
+    }
+  }
+}
+
+function escapeHtml(s: string) {
+  return String(s)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
