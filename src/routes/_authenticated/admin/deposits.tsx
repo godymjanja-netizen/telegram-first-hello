@@ -92,6 +92,9 @@ function DepositCard({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-sm">
+            <span className="mr-2 inline-block rounded bg-primary/10 px-1.5 py-0.5 text-xs font-semibold uppercase text-primary">
+              {deposit.coin ?? "BTC"}
+            </span>
             User: {user?.username ? "@" + user.username : user?.first_name} ·{" "}
             <span className="font-mono">{user?.telegram_id}</span>
           </div>

@@ -48,6 +48,7 @@ function ProductsPage() {
     description: "",
     price_usd: 0,
     active: true,
+    bin: "",
   });
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -55,7 +56,7 @@ function ProductsPage() {
     mutationFn: (input: any) => upsertFn({ data: input }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["products"] });
-      setForm({ category_id: "", name: "", description: "", price_usd: 0, active: true });
+      setForm({ category_id: "", name: "", description: "", price_usd: 0, active: true, bin: "" });
       setEditingId(null);
       toast.success("Saved");
     },
@@ -122,6 +123,18 @@ function ProductsPage() {
               onCheckedChange={(v) => setForm({ ...form, active: v })}
             />
           </div>
+          <div>
+            <Label>BIN (first 6 digits, optional)</Label>
+            <Input
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="e.g. 411111"
+              value={form.bin}
+              onChange={(e) =>
+                setForm({ ...form, bin: e.target.value.replace(/\D/g, "").slice(0, 6) })
+              }
+            />
+          </div>
           <div className="sm:col-span-2">
             <Label>Description</Label>
             <Textarea
@@ -142,6 +155,7 @@ function ProductsPage() {
                 description: form.description || null,
                 price_usd: Number(form.price_usd),
                 active: form.active,
+                bin: form.bin || null,
               })
             }
           >
@@ -158,6 +172,7 @@ function ProductsPage() {
                   description: "",
                   price_usd: 0,
                   active: true,
+                  bin: "",
                 });
               }}
             >
@@ -212,6 +227,7 @@ function ProductsPage() {
                           description: p.description ?? "",
                           price_usd: Number(p.price_usd),
                           active: p.active,
+                          bin: p.bin ?? "",
                         });
                       }}
                     >

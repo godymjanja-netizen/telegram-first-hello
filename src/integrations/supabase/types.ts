@@ -19,21 +19,30 @@ export type Database = {
           admin_chat_id: string
           btc_address: string
           id: boolean
+          ltc_address: string | null
           updated_at: string
+          usdt_address: string | null
+          usdt_network: string | null
           welcome_message: string
         }
         Insert: {
           admin_chat_id?: string
           btc_address?: string
           id?: boolean
+          ltc_address?: string | null
           updated_at?: string
+          usdt_address?: string | null
+          usdt_network?: string | null
           welcome_message?: string
         }
         Update: {
           admin_chat_id?: string
           btc_address?: string
           id?: boolean
+          ltc_address?: string | null
           updated_at?: string
+          usdt_address?: string | null
+          usdt_network?: string | null
           welcome_message?: string
         }
         Relationships: []
@@ -44,6 +53,7 @@ export type Database = {
           created_at: string
           first_name: string | null
           id: string
+          pending_coin: string | null
           state: Database["public"]["Enums"]["bot_user_state"]
           telegram_id: number
           updated_at: string
@@ -54,6 +64,7 @@ export type Database = {
           created_at?: string
           first_name?: string | null
           id?: string
+          pending_coin?: string | null
           state?: Database["public"]["Enums"]["bot_user_state"]
           telegram_id: number
           updated_at?: string
@@ -64,12 +75,52 @@ export type Database = {
           created_at?: string
           first_name?: string | null
           id?: string
+          pending_coin?: string | null
           state?: Database["public"]["Enums"]["bot_user_state"]
           telegram_id?: number
           updated_at?: string
           username?: string | null
         }
         Relationships: []
+      }
+      cart_items: {
+        Row: {
+          created_at: string
+          id: string
+          product_id: string
+          quantity: number
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          product_id: string
+          quantity?: number
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          product_id?: string
+          quantity?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cart_items_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cart_items_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "bot_users"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       categories: {
         Row: {
@@ -132,6 +183,7 @@ export type Database = {
           amount_btc: number | null
           amount_usd: number | null
           approved_at: string | null
+          coin: string
           created_at: string
           id: string
           note: string | null
@@ -143,6 +195,7 @@ export type Database = {
           amount_btc?: number | null
           amount_usd?: number | null
           approved_at?: string | null
+          coin?: string
           created_at?: string
           id?: string
           note?: string | null
@@ -154,6 +207,7 @@ export type Database = {
           amount_btc?: number | null
           amount_usd?: number | null
           approved_at?: string | null
+          coin?: string
           created_at?: string
           id?: string
           note?: string | null
@@ -260,6 +314,7 @@ export type Database = {
       products: {
         Row: {
           active: boolean
+          bin: string | null
           category_id: string
           created_at: string
           description: string | null
@@ -269,6 +324,7 @@ export type Database = {
         }
         Insert: {
           active?: boolean
+          bin?: string | null
           category_id: string
           created_at?: string
           description?: string | null
@@ -278,6 +334,7 @@ export type Database = {
         }
         Update: {
           active?: boolean
+          bin?: string | null
           category_id?: string
           created_at?: string
           description?: string | null
