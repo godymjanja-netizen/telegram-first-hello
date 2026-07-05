@@ -5,10 +5,14 @@ import {
   editMessage,
   mainMenuKeyboard,
   backKeyboard,
+  coinDepositKeyboard,
   upsertBotUser,
   setBotUserState,
   getSettings,
   fmtUsd,
+  coinAddress,
+  DEFAULT_BIN_PRICE_USD,
+  type Coin,
 } from "@/lib/telegram.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
@@ -37,7 +41,6 @@ export const Route = createFileRoute("/api/public/telegram/webhook")({
           console.error("[telegram webhook] error:", err);
         }
 
-        // Always 200 so Telegram doesn't retry.
         return Response.json({ ok: true });
       },
     },
@@ -52,7 +55,6 @@ async function handleMessage(msg: any) {
 
   const botUser = await upsertBotUser(from);
 
-  // Handle multi-step states first (unless user typed a command)
   if (!text.startsWith("/")) {
     if (botUser.state === "awaiting_tx") {
       await handleTxSubmission(botUser, chatId, text);
@@ -60,6 +62,10 @@ async function handleMessage(msg: any) {
     }
     if (botUser.state === "awaiting_contact") {
       await handleContactMessage(botUser, chatId, text);
+      return;
+    }
+    if (botUser.state === "awaiting_bin") {
+      await handleBinSearch(botUser, chatId, text);
       return;
     }
   }
@@ -75,12 +81,11 @@ async function handleMessage(msg: any) {
   }
 
   if (text === "/cancel") {
-    await setBotUserState(botUser.id, "idle");
+    await setBotUserState(botUser.id, "idle", { pending_coin: null });
     await sendMessage(chatId, "Cancelled.", { reply_markup: mainMenuKeyboard() });
     return;
   }
 
-  // Fallback
   await sendMessage(chatId, "Use the menu below:", {
     reply_markup: mainMenuKeyboard(),
   });
@@ -96,14 +101,24 @@ async function handleCallback(cb: any) {
   const botUser = await upsertBotUser(from);
   await answerCallback(cb.id);
 
-  const [ns, arg] = data.split(":");
+  const [ns, arg, arg2] = data.split(":");
 
   if (ns === "menu") {
     switch (arg) {
       case "main":
-        return showMain(chatId, messageId, botUser, from);
+        return showMain(chatId, messageId, from);
       case "browse":
         return showCategories(chatId, messageId);
+      case "search":
+        await setBotUserState(botUser.id, "awaiting_bin");
+        return editMessage(
+          chatId,
+          messageId,
+          `🔍 <b>Search by BIN</b>\n\nType the first <b>6 digits</b> of the card BIN. Send /cancel to abort.`,
+          { reply_markup: backKeyboard() },
+        );
+      case "cart":
+        return showCart(chatId, messageId, botUser.id);
       case "balance":
         return editMessage(
           chatId,
@@ -131,7 +146,12 @@ async function handleCallback(cb: any) {
       case "orders":
         return showOrders(chatId, messageId, botUser.id);
       case "deposit":
-        return showDeposit(chatId, messageId, botUser.id);
+        return editMessage(
+          chatId,
+          messageId,
+          "₿ <b>Deposit Crypto</b>\n\nChoose the coin you want to deposit:",
+          { reply_markup: coinDepositKeyboard() },
+        );
       case "contact":
         await setBotUserState(botUser.id, "awaiting_contact");
         return editMessage(
@@ -143,25 +163,26 @@ async function handleCallback(cb: any) {
     }
   }
 
-  if (ns === "cat") {
-    return showProducts(chatId, messageId, arg);
+  if (ns === "dep") {
+    const coin = arg as Coin;
+    if (coin === "BTC" || coin === "USDT" || coin === "LTC") {
+      return showDepositForCoin(chatId, messageId, botUser.id, coin);
+    }
   }
 
-  if (ns === "prod") {
-    return showProductDetail(chatId, messageId, arg);
-  }
+  if (ns === "cat") return showProducts(chatId, messageId, arg);
+  if (ns === "prod") return showProductDetail(chatId, messageId, arg);
+  if (ns === "buy") return handleBuyNow(botUser, chatId, messageId, arg);
 
-  if (ns === "buy") {
-    return handleBuy(botUser, chatId, messageId, arg);
+  if (ns === "cart") {
+    if (arg === "add") return handleAddToCart(botUser, chatId, messageId, arg2);
+    if (arg === "rm") return handleRemoveFromCart(botUser, chatId, messageId, arg2);
+    if (arg === "clear") return handleClearCart(botUser, chatId, messageId);
+    if (arg === "checkout") return handleCheckout(botUser, chatId, messageId);
   }
 }
 
-async function showMain(
-  chatId: number,
-  messageId: number,
-  _botUser: any,
-  from: any,
-) {
+async function showMain(chatId: number, messageId: number, from: any) {
   const settings = await getSettings();
   await editMessage(
     chatId,
@@ -188,7 +209,7 @@ async function showCategories(chatId: number, messageId: number) {
     );
   }
 
-  const buttons = data.map((c) => [
+  const buttons: any[][] = data.map((c) => [
     { text: c.name, callback_data: `cat:${c.id}` },
   ]);
   buttons.push([{ text: "⬅️ Main Menu", callback_data: "menu:main" }]);
@@ -197,11 +218,7 @@ async function showCategories(chatId: number, messageId: number) {
   });
 }
 
-async function showProducts(
-  chatId: number,
-  messageId: number,
-  categoryId: string,
-) {
+async function showProducts(chatId: number, messageId: number, categoryId: string) {
   const { data: cat } = await supabaseAdmin
     .from("categories")
     .select("name")
@@ -214,11 +231,8 @@ async function showProducts(
     .eq("active", true)
     .order("name");
 
-  const buttons = (data ?? []).map((p) => [
-    {
-      text: `${p.name} — ${fmtUsd(p.price_usd)}`,
-      callback_data: `prod:${p.id}`,
-    },
+  const buttons: any[][] = (data ?? []).map((p) => [
+    { text: `${p.name} — ${fmtUsd(p.price_usd)}`, callback_data: `prod:${p.id}` },
   ]);
   buttons.push([
     { text: "⬅️ Categories", callback_data: "menu:browse" },
@@ -235,14 +249,10 @@ async function showProducts(
   );
 }
 
-async function showProductDetail(
-  chatId: number,
-  messageId: number,
-  productId: string,
-) {
+async function showProductDetail(chatId: number, messageId: number, productId: string) {
   const { data: p } = await supabaseAdmin
     .from("products")
-    .select("id, name, description, price_usd, category_id")
+    .select("id, name, description, price_usd, category_id, bin")
     .eq("id", productId)
     .maybeSingle();
   if (!p) {
@@ -250,16 +260,20 @@ async function showProductDetail(
       reply_markup: backKeyboard(),
     });
   }
+  const binLine = p.bin ? `\nBIN: <code>${escapeHtml(p.bin)}</code>` : "";
   await editMessage(
     chatId,
     messageId,
-    `<b>${escapeHtml(p.name)}</b>\n${escapeHtml(p.description ?? "")}\n\nPrice: <b>${fmtUsd(p.price_usd)}</b>`,
+    `<b>${escapeHtml(p.name)}</b>${binLine}\n${escapeHtml(p.description ?? "")}\n\nPrice: <b>${fmtUsd(p.price_usd)}</b>`,
     {
       reply_markup: {
         inline_keyboard: [
-          [{ text: `Buy for ${fmtUsd(p.price_usd)}`, callback_data: `buy:${p.id}` }],
           [
-            { text: "⬅️ Back", callback_data: `cat:${p.category_id}` },
+            { text: `💳 Buy Now — ${fmtUsd(p.price_usd)}`, callback_data: `buy:${p.id}` },
+            { text: "🛒 Add to Cart", callback_data: `cart:add:${p.id}` },
+          ],
+          [
+            { text: "⬅️ Back", callback_data: p.category_id ? `cat:${p.category_id}` : "menu:browse" },
             { text: "🏠 Main", callback_data: "menu:main" },
           ],
         ],
@@ -268,7 +282,8 @@ async function showProductDetail(
   );
 }
 
-async function handleBuy(
+// --- Buy now (single, immediate) ---
+async function handleBuyNow(
   botUser: any,
   chatId: number,
   messageId: number,
@@ -284,69 +299,226 @@ async function handleBuy(
       reply_markup: backKeyboard(),
     });
   }
+  return chargeAndCreateOrders(botUser, chatId, messageId, [
+    { id: p.id, name: p.name, price_usd: Number(p.price_usd), quantity: 1 },
+  ]);
+}
 
-  const price = Number(p.price_usd);
-  const balance = Number(botUser.balance_usd);
-  if (balance < price) {
+// --- Cart ---
+async function handleAddToCart(
+  botUser: any,
+  chatId: number,
+  messageId: number,
+  productId: string,
+) {
+  const { data: p } = await supabaseAdmin
+    .from("products")
+    .select("id, active")
+    .eq("id", productId)
+    .maybeSingle();
+  if (!p || !p.active) {
+    return editMessage(chatId, messageId, "Product unavailable.", {
+      reply_markup: backKeyboard(),
+    });
+  }
+
+  const { data: existing } = await supabaseAdmin
+    .from("cart_items")
+    .select("id, quantity")
+    .eq("user_id", botUser.id)
+    .eq("product_id", productId)
+    .maybeSingle();
+
+  if (existing) {
+    await supabaseAdmin
+      .from("cart_items")
+      .update({ quantity: existing.quantity + 1 })
+      .eq("id", existing.id);
+  } else {
+    await supabaseAdmin
+      .from("cart_items")
+      .insert({ user_id: botUser.id, product_id: productId, quantity: 1 });
+  }
+  return showCart(chatId, messageId, botUser.id, "✅ Added to cart.\n\n");
+}
+
+async function handleRemoveFromCart(
+  botUser: any,
+  chatId: number,
+  messageId: number,
+  productId: string,
+) {
+  await supabaseAdmin
+    .from("cart_items")
+    .delete()
+    .eq("user_id", botUser.id)
+    .eq("product_id", productId);
+  return showCart(chatId, messageId, botUser.id);
+}
+
+async function handleClearCart(botUser: any, chatId: number, messageId: number) {
+  await supabaseAdmin.from("cart_items").delete().eq("user_id", botUser.id);
+  return showCart(chatId, messageId, botUser.id);
+}
+
+async function showCart(
+  chatId: number,
+  messageId: number,
+  botUserId: string,
+  prefix = "",
+) {
+  const { data } = await supabaseAdmin
+    .from("cart_items")
+    .select("product_id, quantity, products(id, name, price_usd, active)")
+    .eq("user_id", botUserId)
+    .order("created_at", { ascending: true });
+
+  const items = (data ?? []).filter((r: any) => r.products?.active);
+  if (items.length === 0) {
     return editMessage(
       chatId,
       messageId,
-      `❌ Insufficient balance.\n\nPrice: ${fmtUsd(price)}\nBalance: ${fmtUsd(balance)}\n\nUse Deposit BTC to add funds.`,
+      `${prefix}🛒 <b>Cart</b>\n\nYour cart is empty. Browse gift cards to add items.`,
       { reply_markup: backKeyboard() },
     );
   }
 
-  // Deduct balance and create pending order.
-  const newBalance = Math.round((balance - price) * 100) / 100;
+  let total = 0;
+  const lines = items.map((r: any) => {
+    const sub = Number(r.products.price_usd) * r.quantity;
+    total += sub;
+    return `• ${escapeHtml(r.products.name)} × ${r.quantity} — ${fmtUsd(sub)}`;
+  });
+
+  const removeButtons = items.map((r: any) => [
+    { text: `🗑 Remove ${r.products.name}`, callback_data: `cart:rm:${r.products.id}` },
+  ]);
+
+  await editMessage(
+    chatId,
+    messageId,
+    `${prefix}🛒 <b>Cart</b>\n\n${lines.join("\n")}\n\n<b>Total: ${fmtUsd(total)}</b>`,
+    {
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: `✅ Checkout — ${fmtUsd(total)}`, callback_data: "cart:checkout" }],
+          ...removeButtons,
+          [
+            { text: "🧹 Clear Cart", callback_data: "cart:clear" },
+            { text: "🏠 Main", callback_data: "menu:main" },
+          ],
+        ],
+      },
+    },
+  );
+}
+
+async function handleCheckout(botUser: any, chatId: number, messageId: number) {
+  const { data } = await supabaseAdmin
+    .from("cart_items")
+    .select("product_id, quantity, products(id, name, price_usd, active)")
+    .eq("user_id", botUser.id);
+  const items = (data ?? []).filter((r: any) => r.products?.active);
+  if (items.length === 0) {
+    return editMessage(chatId, messageId, "🛒 Your cart is empty.", {
+      reply_markup: backKeyboard(),
+    });
+  }
+
+  const expanded = items.map((r: any) => ({
+    id: r.products.id,
+    name: r.products.name,
+    price_usd: Number(r.products.price_usd),
+    quantity: r.quantity,
+  }));
+
+  const ok = await chargeAndCreateOrders(botUser, chatId, messageId, expanded);
+  if (ok) {
+    await supabaseAdmin.from("cart_items").delete().eq("user_id", botUser.id);
+  }
+}
+
+async function chargeAndCreateOrders(
+  botUser: any,
+  chatId: number,
+  messageId: number,
+  items: { id: string; name: string; price_usd: number; quantity: number }[],
+) {
+  const total =
+    Math.round(items.reduce((s, i) => s + i.price_usd * i.quantity, 0) * 100) / 100;
+  const balance = Number(botUser.balance_usd);
+  if (balance < total) {
+    await editMessage(
+      chatId,
+      messageId,
+      `❌ Insufficient balance.\n\nTotal: ${fmtUsd(total)}\nBalance: ${fmtUsd(balance)}\n\nUse Deposit Crypto to add funds.`,
+      { reply_markup: backKeyboard() },
+    );
+    return false;
+  }
+
+  const newBalance = Math.round((balance - total) * 100) / 100;
   const { error: updErr } = await supabaseAdmin
     .from("bot_users")
     .update({ balance_usd: newBalance })
     .eq("id", botUser.id);
   if (updErr) {
     console.error(updErr);
-    return editMessage(chatId, messageId, "Something went wrong. Try again.", {
+    await editMessage(chatId, messageId, "Something went wrong. Try again.", {
       reply_markup: backKeyboard(),
     });
+    return false;
   }
 
-  const { data: order, error: ordErr } = await supabaseAdmin
+  // Flatten quantities into individual order rows so admin fulfills each
+  const rows: any[] = [];
+  for (const it of items) {
+    for (let i = 0; i < it.quantity; i++) {
+      rows.push({
+        user_id: botUser.id,
+        product_id: it.id,
+        price_usd: it.price_usd,
+        status: "pending",
+      });
+    }
+  }
+  const { data: created, error: ordErr } = await supabaseAdmin
     .from("orders")
-    .insert({
-      user_id: botUser.id,
-      product_id: p.id,
-      price_usd: price,
-      status: "pending",
-    })
-    .select("*")
-    .single();
+    .insert(rows)
+    .select("id");
   if (ordErr) {
-    // roll back balance
     await supabaseAdmin
       .from("bot_users")
       .update({ balance_usd: balance })
       .eq("id", botUser.id);
-    return editMessage(chatId, messageId, "Order could not be created.", {
+    await editMessage(chatId, messageId, "Order could not be created.", {
       reply_markup: backKeyboard(),
     });
+    return false;
   }
+
+  const summary = items
+    .map((i) => `• ${escapeHtml(i.name)} × ${i.quantity} — ${fmtUsd(i.price_usd * i.quantity)}`)
+    .join("\n");
 
   await editMessage(
     chatId,
     messageId,
-    `✅ Order placed!\n\n<b>${escapeHtml(p.name)}</b>\nOrder #<code>${order!.id.slice(0, 8)}</code>\n\nAn admin will send your gift card code shortly.`,
+    `✅ <b>Order placed!</b>\n\n${summary}\n\n<b>Total: ${fmtUsd(total)}</b>\nNew balance: ${fmtUsd(newBalance)}\n\nAn admin will send your gift card codes shortly.`,
     { reply_markup: backKeyboard() },
   );
 
-  // Notify admin
   const settings = await getSettings();
   if (settings.admin_chat_id) {
     await sendMessage(
       settings.admin_chat_id,
-      `🆕 <b>New order</b>\nUser: ${botUser.username ? "@" + botUser.username : botUser.first_name}\nTG ID: <code>${botUser.telegram_id}</code>\nProduct: ${escapeHtml(p.name)}\nPrice: ${fmtUsd(price)}\nOrder: <code>${order!.id}</code>`,
+      `🆕 <b>New order (${created?.length ?? rows.length} item${rows.length > 1 ? "s" : ""})</b>\nUser: ${botUser.username ? "@" + botUser.username : botUser.first_name}\nTG ID: <code>${botUser.telegram_id}</code>\nTotal: ${fmtUsd(total)}\n\n${summary}`,
     );
   }
+  return true;
 }
 
+// --- Orders ---
 async function showOrders(chatId: number, messageId: number, userId: string) {
   const { data } = await supabaseAdmin
     .from("orders")
@@ -356,21 +528,14 @@ async function showOrders(chatId: number, messageId: number, userId: string) {
     .limit(10);
 
   if (!data || data.length === 0) {
-    return editMessage(
-      chatId,
-      messageId,
-      "📦 <b>My Orders</b>\n\nNo orders yet.",
-      { reply_markup: backKeyboard() },
-    );
+    return editMessage(chatId, messageId, "📦 <b>My Orders</b>\n\nNo orders yet.", {
+      reply_markup: backKeyboard(),
+    });
   }
 
   const lines = data.map((o: any) => {
     const status =
-      o.status === "fulfilled"
-        ? "✅"
-        : o.status === "cancelled"
-          ? "❌"
-          : "⏳";
+      o.status === "fulfilled" ? "✅" : o.status === "cancelled" ? "❌" : "⏳";
     const code =
       o.status === "fulfilled" && o.delivered_code
         ? `\n   Code: <code>${escapeHtml(o.delivered_code)}</code>`
@@ -386,18 +551,21 @@ async function showOrders(chatId: number, messageId: number, userId: string) {
   );
 }
 
-async function showDeposit(
+// --- Deposits (multi-coin) ---
+async function showDepositForCoin(
   chatId: number,
   messageId: number,
   botUserId: string,
+  coin: Coin,
 ) {
   const settings = await getSettings();
-  await setBotUserState(botUserId, "awaiting_tx");
-  const addr = settings.btc_address || "(not configured yet — contact admin)";
+  const { address, label } = coinAddress(settings, coin);
+  await setBotUserState(botUserId, "awaiting_tx", { pending_coin: coin });
+  const addr = address || "(not configured yet — contact admin)";
   await editMessage(
     chatId,
     messageId,
-    `₿ <b>Deposit BTC</b>\n\nSend BTC to:\n<code>${escapeHtml(addr)}</code>\n\nAfter sending, reply here with your <b>transaction hash</b>. An admin will confirm and credit your balance.\n\nSend /cancel to abort.`,
+    `<b>Deposit ${escapeHtml(label)}</b>\n\nSend funds to:\n<code>${escapeHtml(addr)}</code>\n\nAfter sending, reply with your <b>transaction hash</b>. An admin will confirm and credit your balance in USD.\n\nSend /cancel to abort.`,
     { reply_markup: backKeyboard() },
   );
 }
@@ -411,16 +579,18 @@ async function handleTxSubmission(botUser: any, chatId: number, text: string) {
     );
     return;
   }
+  const coin = (botUser.pending_coin as Coin) || "BTC";
 
   await supabaseAdmin.from("deposits").insert({
     user_id: botUser.id,
     tx_hash: tx,
     status: "pending",
+    coin,
   });
-  await setBotUserState(botUser.id, "idle");
+  await setBotUserState(botUser.id, "idle", { pending_coin: null });
   await sendMessage(
     chatId,
-    "✅ Transaction submitted. An admin will review and credit your balance.",
+    `✅ ${coin} transaction submitted. An admin will review and credit your balance.`,
     { reply_markup: mainMenuKeyboard() },
   );
 
@@ -428,16 +598,13 @@ async function handleTxSubmission(botUser: any, chatId: number, text: string) {
   if (settings.admin_chat_id) {
     await sendMessage(
       settings.admin_chat_id,
-      `💰 <b>New deposit pending</b>\nUser: ${botUser.username ? "@" + botUser.username : botUser.first_name}\nTG ID: <code>${botUser.telegram_id}</code>\nTx: <code>${escapeHtml(tx)}</code>`,
+      `💰 <b>New ${coin} deposit pending</b>\nUser: ${botUser.username ? "@" + botUser.username : botUser.first_name}\nTG ID: <code>${botUser.telegram_id}</code>\nTx: <code>${escapeHtml(tx)}</code>`,
     );
   }
 }
 
-async function handleContactMessage(
-  botUser: any,
-  chatId: number,
-  text: string,
-) {
+// --- Contact ---
+async function handleContactMessage(botUser: any, chatId: number, text: string) {
   if (text.length < 1 || text.length > 2000) {
     await sendMessage(chatId, "Message too long or empty. Try again or /cancel.");
     return;
@@ -465,6 +632,83 @@ async function handleContactMessage(
         .eq("id", cm.id);
     }
   }
+}
+
+// --- BIN search ---
+async function handleBinSearch(botUser: any, chatId: number, text: string) {
+  const bin = text.replace(/\D/g, "").slice(0, 6);
+  if (bin.length !== 6) {
+    await sendMessage(
+      chatId,
+      "Please send exactly <b>6 digits</b> for the BIN, or /cancel.",
+      { parse_mode: "HTML" },
+    );
+    return;
+  }
+  await setBotUserState(botUser.id, "idle");
+
+  // Try exact match, then prefix match
+  const { data: exact } = await supabaseAdmin
+    .from("products")
+    .select("id, name, description, price_usd, bin, category_id, active")
+    .eq("bin", bin)
+    .eq("active", true)
+    .limit(10);
+
+  let matches = exact ?? [];
+  if (matches.length === 0) {
+    const { data: prefix } = await supabaseAdmin
+      .from("products")
+      .select("id, name, description, price_usd, bin, category_id, active")
+      .like("bin", `${bin}%`)
+      .eq("active", true)
+      .limit(10);
+    matches = prefix ?? [];
+  }
+
+  if (matches.length === 0) {
+    // No matching product — offer default $20 purchase using a "BIN" product
+    await sendMessage(
+      chatId,
+      `🔍 <b>BIN ${bin}</b>\n\nNo pre-listed product found for this BIN.\nDefault price: <b>${fmtUsd(DEFAULT_BIN_PRICE_USD)}</b>\n\nContact admin to request stock, or browse other cards.`,
+      { reply_markup: mainMenuKeyboard() },
+    );
+    return;
+  }
+
+  if (matches.length === 1) {
+    const p: any = matches[0];
+    const price = Number(p.price_usd) > 0 ? Number(p.price_usd) : DEFAULT_BIN_PRICE_USD;
+    await sendMessage(
+      chatId,
+      `🔍 <b>BIN ${escapeHtml(p.bin ?? bin)}</b>\n<b>${escapeHtml(p.name)}</b>\n${escapeHtml(p.description ?? "")}\n\nPrice: <b>${fmtUsd(price)}</b>`,
+      {
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: `💳 Buy Now — ${fmtUsd(price)}`, callback_data: `buy:${p.id}` },
+              { text: "🛒 Add to Cart", callback_data: `cart:add:${p.id}` },
+            ],
+            [{ text: "🏠 Main Menu", callback_data: "menu:main" }],
+          ],
+        },
+      },
+    );
+    return;
+  }
+
+  const buttons = matches.map((p: any) => [
+    {
+      text: `${p.bin ?? bin} — ${p.name} — ${fmtUsd(Number(p.price_usd) || DEFAULT_BIN_PRICE_USD)}`,
+      callback_data: `prod:${p.id}`,
+    },
+  ]);
+  buttons.push([{ text: "🏠 Main Menu", callback_data: "menu:main" }]);
+  await sendMessage(
+    chatId,
+    `🔍 <b>BIN ${bin}</b>\n\nFound ${matches.length} matches — pick one:`,
+    { reply_markup: { inline_keyboard: buttons } },
+  );
 }
 
 function escapeHtml(s: string) {

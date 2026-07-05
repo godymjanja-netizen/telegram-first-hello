@@ -3,6 +3,9 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
 const TG_API = "https://api.telegram.org";
 
+export const DEFAULT_BIN_PRICE_USD = 20;
+export type Coin = "BTC" | "USDT" | "LTC";
+
 function token() {
   const t = process.env.TELEGRAM_BOT_TOKEN;
   if (!t) throw new Error("TELEGRAM_BOT_TOKEN not configured");
@@ -45,19 +48,22 @@ export const editMessage = (
     ...extra,
   });
 
-// Main menu keyboard
 export const mainMenuKeyboard = () => ({
   inline_keyboard: [
     [{ text: "🎁 Browse Gift Cards", callback_data: "menu:browse" }],
+    [{ text: "🔍 Search BIN", callback_data: "menu:search" }],
     [
+      { text: "🛒 Cart", callback_data: "menu:cart" },
       { text: "💰 Balance", callback_data: "menu:balance" },
-      { text: "👤 Profile", callback_data: "menu:profile" },
     ],
     [
+      { text: "👤 Profile", callback_data: "menu:profile" },
       { text: "📦 My Orders", callback_data: "menu:orders" },
-      { text: "₿ Deposit BTC", callback_data: "menu:deposit" },
     ],
-    [{ text: "📩 Contact Admin", callback_data: "menu:contact" }],
+    [
+      { text: "₿ Deposit Crypto", callback_data: "menu:deposit" },
+      { text: "📩 Contact Admin", callback_data: "menu:contact" },
+    ],
   ],
 });
 
@@ -65,7 +71,15 @@ export const backKeyboard = () => ({
   inline_keyboard: [[{ text: "⬅️ Main Menu", callback_data: "menu:main" }]],
 });
 
-// Ensure a bot_user row for this telegram user
+export const coinDepositKeyboard = () => ({
+  inline_keyboard: [
+    [{ text: "₿ Bitcoin (BTC)", callback_data: "dep:BTC" }],
+    [{ text: "₮ Tether (USDT)", callback_data: "dep:USDT" }],
+    [{ text: "Ł Litecoin (LTC)", callback_data: "dep:LTC" }],
+    [{ text: "⬅️ Main Menu", callback_data: "menu:main" }],
+  ],
+});
+
 export async function upsertBotUser(from: {
   id: number;
   username?: string;
@@ -108,11 +122,12 @@ export async function upsertBotUser(from: {
 
 export async function setBotUserState(
   botUserId: string,
-  state: "idle" | "awaiting_tx" | "awaiting_contact",
+  state: string,
+  extra: Record<string, unknown> = {},
 ) {
   await supabaseAdmin
     .from("bot_users")
-    .update({ state })
+    .update({ state, ...extra })
     .eq("id", botUserId);
 }
 
@@ -125,6 +140,9 @@ export async function getSettings() {
   return (
     data ?? {
       btc_address: "",
+      usdt_address: "",
+      usdt_network: "TRC20",
+      ltc_address: "",
       admin_chat_id: "",
       welcome_message: "Welcome! Use the menu below.",
     }
@@ -134,4 +152,18 @@ export async function getSettings() {
 export function fmtUsd(n: number | string | null | undefined) {
   const v = Number(n ?? 0);
   return `$${v.toFixed(2)}`;
+}
+
+export function coinAddress(
+  settings: any,
+  coin: Coin,
+): { address: string; label: string } {
+  if (coin === "USDT") {
+    return {
+      address: settings.usdt_address ?? "",
+      label: `USDT (${settings.usdt_network ?? "TRC20"})`,
+    };
+  }
+  if (coin === "LTC") return { address: settings.ltc_address ?? "", label: "Litecoin (LTC)" };
+  return { address: settings.btc_address ?? "", label: "Bitcoin (BTC)" };
 }

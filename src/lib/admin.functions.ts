@@ -168,6 +168,12 @@ export const upsertProduct = createServerFn({ method: "POST" })
         description: z.string().max(2000).optional().nullable(),
         price_usd: z.number().min(0).max(100000),
         active: z.boolean().default(true),
+        bin: z
+          .string()
+          .regex(/^\d{6}$/, "BIN must be 6 digits")
+          .optional()
+          .nullable()
+          .or(z.literal("")),
       })
       .parse(v),
   )
@@ -182,6 +188,7 @@ export const upsertProduct = createServerFn({ method: "POST" })
       description: data.description ?? null,
       price_usd: data.price_usd,
       active: data.active,
+      bin: data.bin ? data.bin : null,
     };
     if (data.id) {
       const { error } = await supabaseAdmin
