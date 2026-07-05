@@ -64,7 +64,7 @@ async function handleMessage(msg: any) {
       await handleContactMessage(botUser, chatId, text);
       return;
     }
-    if (botUser.state === "awaiting_bin") {
+    if ((botUser.state as string) === "awaiting_bin") {
       await handleBinSearch(botUser, chatId, text);
       return;
     }

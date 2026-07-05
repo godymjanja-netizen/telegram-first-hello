@@ -127,7 +127,7 @@ export async function setBotUserState(
 ) {
   await supabaseAdmin
     .from("bot_users")
-    .update({ state, ...extra })
+    .update({ state, ...extra } as any)
     .eq("id", botUserId);
 }
 
