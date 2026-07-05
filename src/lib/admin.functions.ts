@@ -581,6 +581,9 @@ export const updateAdminSettings = createServerFn({ method: "POST" })
     z
       .object({
         btc_address: z.string().max(200),
+        usdt_address: z.string().max(200).optional().default(""),
+        usdt_network: z.string().max(30).optional().default("TRC20"),
+        ltc_address: z.string().max(200).optional().default(""),
         admin_chat_id: z.string().max(50),
         welcome_message: z.string().max(1000),
       })
@@ -595,10 +598,13 @@ export const updateAdminSettings = createServerFn({ method: "POST" })
       .from("admin_settings")
       .update({
         btc_address: data.btc_address,
+        usdt_address: data.usdt_address ?? null,
+        usdt_network: data.usdt_network ?? "TRC20",
+        ltc_address: data.ltc_address ?? null,
         admin_chat_id: data.admin_chat_id,
         welcome_message: data.welcome_message,
         updated_at: new Date().toISOString(),
-      })
+      } as any)
       .eq("id", true);
     if (error) throw new Error(error.message);
     return { ok: true };
