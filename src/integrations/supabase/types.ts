@@ -17,9 +17,11 @@ export type Database = {
       admin_settings: {
         Row: {
           admin_chat_id: string
+          broadcast_channel_id: string | null
           btc_address: string
           id: boolean
           ltc_address: string | null
+          sync_secret: string | null
           updated_at: string
           usdt_address: string | null
           usdt_network: string | null
@@ -27,9 +29,11 @@ export type Database = {
         }
         Insert: {
           admin_chat_id?: string
+          broadcast_channel_id?: string | null
           btc_address?: string
           id?: boolean
           ltc_address?: string | null
+          sync_secret?: string | null
           updated_at?: string
           usdt_address?: string | null
           usdt_network?: string | null
@@ -37,9 +41,11 @@ export type Database = {
         }
         Update: {
           admin_chat_id?: string
+          broadcast_channel_id?: string | null
           btc_address?: string
           id?: boolean
           ltc_address?: string | null
+          sync_secret?: string | null
           updated_at?: string
           usdt_address?: string | null
           usdt_network?: string | null
@@ -126,6 +132,7 @@ export type Database = {
         Row: {
           active: boolean
           created_at: string
+          external_id: string | null
           id: string
           name: string
           sort_order: number
@@ -133,6 +140,7 @@ export type Database = {
         Insert: {
           active?: boolean
           created_at?: string
+          external_id?: string | null
           id?: string
           name: string
           sort_order?: number
@@ -140,6 +148,7 @@ export type Database = {
         Update: {
           active?: boolean
           created_at?: string
+          external_id?: string | null
           id?: string
           name?: string
           sort_order?: number
@@ -318,6 +327,7 @@ export type Database = {
           category_id: string
           created_at: string
           description: string | null
+          external_id: string | null
           id: string
           name: string
           price_usd: number
@@ -328,6 +338,7 @@ export type Database = {
           category_id: string
           created_at?: string
           description?: string | null
+          external_id?: string | null
           id?: string
           name: string
           price_usd: number
@@ -338,6 +349,7 @@ export type Database = {
           category_id?: string
           created_at?: string
           description?: string | null
+          external_id?: string | null
           id?: string
           name?: string
           price_usd?: number
@@ -351,6 +363,30 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      subscribers: {
+        Row: {
+          created_at: string
+          first_name: string | null
+          id: string
+          telegram_id: number
+          username: string | null
+        }
+        Insert: {
+          created_at?: string
+          first_name?: string | null
+          id?: string
+          telegram_id: number
+          username?: string | null
+        }
+        Update: {
+          created_at?: string
+          first_name?: string | null
+          id?: string
+          telegram_id?: number
+          username?: string | null
+        }
+        Relationships: []
       }
       user_roles: {
         Row: {
