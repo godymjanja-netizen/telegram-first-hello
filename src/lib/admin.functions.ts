@@ -586,6 +586,7 @@ export const updateAdminSettings = createServerFn({ method: "POST" })
         ltc_address: z.string().max(200).optional().default(""),
         admin_chat_id: z.string().max(50),
         welcome_message: z.string().max(1000),
+        broadcast_channel_id: z.string().max(100).optional().default(""),
       })
       .parse(v),
   )
@@ -603,9 +604,57 @@ export const updateAdminSettings = createServerFn({ method: "POST" })
         ltc_address: data.ltc_address ?? null,
         admin_chat_id: data.admin_chat_id,
         welcome_message: data.welcome_message,
+        broadcast_channel_id: data.broadcast_channel_id ?? null,
         updated_at: new Date().toISOString(),
       } as any)
       .eq("id", true);
     if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+// Generate (or rotate) the sync secret used by the website's webhook calls.
+export const rotateSyncSecret = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context);
+    const { supabaseAdmin } = await import(
+      "@/integrations/supabase/client.server"
+    );
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    const secret = Array.from(bytes)
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    const { error } = await supabaseAdmin
+      .from("admin_settings")
+      .update({ sync_secret: secret, updated_at: new Date().toISOString() } as any)
+      .eq("id", true);
+    if (error) throw new Error(error.message);
+    return { sync_secret: secret };
+  });
+
+// Manual admin broadcast: sends a message to the configured Telegram channel.
+export const broadcastToChannel = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v: unknown) =>
+    z.object({ text: z.string().min(1).max(4000) }).parse(v),
+  )
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context);
+    const { supabaseAdmin } = await import(
+      "@/integrations/supabase/client.server"
+    );
+    const { data: s } = await supabaseAdmin
+      .from("admin_settings")
+      .select("broadcast_channel_id")
+      .eq("id", true)
+      .maybeSingle();
+    const channel = (s as any)?.broadcast_channel_id;
+    if (!channel) throw new Error("Broadcast channel is not configured.");
+    const { sendMessage } = await import("@/lib/telegram.server");
+    const res: any = await sendMessage(channel, data.text);
+    if (res && res.ok === false) {
+      throw new Error(res.description ?? "Telegram rejected the message");
+    }
     return { ok: true };
   });
