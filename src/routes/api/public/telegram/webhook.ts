@@ -71,6 +71,18 @@ async function handleMessage(msg: any) {
   }
 
   if (text === "/start" || text === "/menu") {
+    // Record subscriber (idempotent) for future channel invites / broadcasts.
+    await supabaseAdmin
+      .from("subscribers")
+      .upsert(
+        {
+          telegram_id: from.id,
+          username: from.username ?? null,
+          first_name: from.first_name ?? null,
+        },
+        { onConflict: "telegram_id" },
+      );
+
     const settings = await getSettings();
     await sendMessage(
       chatId,
