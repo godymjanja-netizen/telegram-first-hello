@@ -7,7 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { getAdminSettings, updateAdminSettings } from "@/lib/admin.functions";
+import {
+  getAdminSettings,
+  updateAdminSettings,
+  rotateSyncSecret,
+  broadcastToChannel,
+} from "@/lib/admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/settings")({
   component: SettingsPage,
@@ -17,6 +22,8 @@ function SettingsPage() {
   const qc = useQueryClient();
   const getFn = useServerFn(getAdminSettings);
   const updateFn = useServerFn(updateAdminSettings);
+  const rotateFn = useServerFn(rotateSyncSecret);
+  const broadcastFn = useServerFn(broadcastToChannel);
   const { data } = useQuery({
     queryKey: ["admin-settings"],
     queryFn: () => getFn(),
@@ -29,7 +36,9 @@ function SettingsPage() {
     ltc_address: "",
     admin_chat_id: "",
     welcome_message: "",
+    broadcast_channel_id: "",
   });
+  const [announcement, setAnnouncement] = useState("");
 
   useEffect(() => {
     if (data) {
@@ -38,8 +47,9 @@ function SettingsPage() {
         usdt_address: (data as any).usdt_address ?? "",
         usdt_network: (data as any).usdt_network ?? "TRC20",
         ltc_address: (data as any).ltc_address ?? "",
-        admin_chat_id: data.admin_chat_id ?? "",
-        welcome_message: data.welcome_message ?? "",
+        admin_chat_id: (data as any).admin_chat_id ?? "",
+        welcome_message: (data as any).welcome_message ?? "",
+        broadcast_channel_id: (data as any).broadcast_channel_id ?? "",
       });
     }
   }, [data]);
@@ -52,6 +62,26 @@ function SettingsPage() {
     },
     onError: (e: any) => toast.error(e?.message ?? "Failed"),
   });
+
+  const rotate = useMutation({
+    mutationFn: () => rotateFn(),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["admin-settings"] });
+      toast.success("New sync secret generated");
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Failed"),
+  });
+
+  const broadcast = useMutation({
+    mutationFn: (text: string) => broadcastFn({ data: { text } }),
+    onSuccess: () => {
+      setAnnouncement("");
+      toast.success("Broadcast sent");
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Failed"),
+  });
+
+  const syncSecret = (data as any)?.sync_secret ?? "";
 
   return (
     <div>
@@ -90,9 +120,6 @@ function SettingsPage() {
             onChange={(e) => setForm({ ...form, ltc_address: e.target.value })}
             placeholder="ltc1..."
           />
-          <p className="mt-1 text-xs text-muted-foreground">
-            Addresses are shown to users when they pick a coin under "Deposit Crypto".
-          </p>
         </div>
         <div>
           <Label>Admin Telegram chat ID</Label>
@@ -101,11 +128,6 @@ function SettingsPage() {
             onChange={(e) => setForm({ ...form, admin_chat_id: e.target.value })}
             placeholder="e.g. 123456789"
           />
-          <p className="mt-1 text-xs text-muted-foreground">
-            Order notifications, deposits, and contact messages are forwarded
-            to this chat. Message the bot as your admin account, then check the
-            Users page to find the Telegram ID.
-          </p>
         </div>
         <div>
           <Label>Welcome message</Label>
@@ -116,15 +138,78 @@ function SettingsPage() {
               setForm({ ...form, welcome_message: e.target.value })
             }
           />
+        </div>
+        <Button onClick={() => save.mutate(form)} disabled={save.isPending}>
+          Save changes
+        </Button>
+      </div>
+
+      {/* Website integration */}
+      <div className="mt-8 max-w-xl rounded-lg border bg-card p-6 space-y-4">
+        <div>
+          <h2 className="text-lg font-semibold">Website integration</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Shown when the user sends /start.
+            Connects the bot to your gift-card website. The website POSTs
+            changes to <code>/api/public/site-sync</code> here and the bot
+            mirrors the catalog + auto-posts to your Telegram channel.
           </p>
         </div>
+
+        <div>
+          <Label>Telegram broadcast channel ID</Label>
+          <Input
+            value={form.broadcast_channel_id}
+            onChange={(e) =>
+              setForm({ ...form, broadcast_channel_id: e.target.value })
+            }
+            placeholder="@yourchannel  or  -1001234567890"
+          />
+          <p className="mt-1 text-xs text-muted-foreground">
+            Add the bot to the channel as admin with "Post messages" permission.
+          </p>
+        </div>
+
+        <Button onClick={() => save.mutate(form)} disabled={save.isPending}>
+          Save channel
+        </Button>
+
+        <div className="border-t pt-4">
+          <Label>Sync secret (used by the website webhook)</Label>
+          <div className="mt-1 flex gap-2">
+            <Input
+              readOnly
+              value={syncSecret || "(not generated yet)"}
+              className="font-mono text-xs"
+            />
+            <Button
+              variant="outline"
+              onClick={() => rotate.mutate()}
+              disabled={rotate.isPending}
+            >
+              {syncSecret ? "Rotate" : "Generate"}
+            </Button>
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            The website must send this in the <code>X-Sync-Secret</code>{" "}
+            header on every call.
+          </p>
+        </div>
+      </div>
+
+      {/* Manual broadcast */}
+      <div className="mt-8 max-w-xl rounded-lg border bg-card p-6 space-y-3">
+        <h2 className="text-lg font-semibold">Manual channel broadcast</h2>
+        <Textarea
+          rows={4}
+          value={announcement}
+          onChange={(e) => setAnnouncement(e.target.value)}
+          placeholder="Write an announcement (HTML allowed: <b>, <i>, <code>, <a href>)…"
+        />
         <Button
-          onClick={() => save.mutate(form)}
-          disabled={save.isPending}
+          onClick={() => broadcast.mutate(announcement)}
+          disabled={broadcast.isPending || !announcement.trim()}
         >
-          Save changes
+          Post to channel
         </Button>
       </div>
     </div>
