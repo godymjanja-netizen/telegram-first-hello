@@ -45,7 +45,14 @@ export const sendMessage = (
   chat_id: number | string,
   text: string,
   extra: Record<string, unknown> = {},
-) => tgCall("sendMessage", { chat_id, text, parse_mode: "HTML", ...extra });
+) =>
+  tgCall("sendMessage", {
+    chat_id: normalizeChatId(chat_id),
+    text,
+    parse_mode: "HTML",
+    ...extra,
+  });
+
 
 export const answerCallback = (callback_query_id: string, text?: string) =>
   tgCall("answerCallbackQuery", { callback_query_id, text });
