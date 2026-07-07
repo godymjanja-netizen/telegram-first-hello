@@ -12,6 +12,22 @@ function token() {
   return t;
 }
 
+// Telegram channel/supergroup IDs must be negative and start with -100.
+// Users often paste the bare numeric ID from Telegram — normalize it.
+export function normalizeChatId(id: string | number): string | number {
+  if (typeof id === "number") return id;
+  const s = String(id).trim();
+  if (!s) return s;
+  if (s.startsWith("@") || s.startsWith("-")) return s;
+  if (/^\d+$/.test(s)) {
+    // Bare numeric: channels/supergroups start with 100… → prefix -.
+    if (s.startsWith("100")) return `-${s}`;
+    return s; // plain user chat id
+  }
+  return s;
+}
+
+
 export async function tgCall(method: string, body: Record<string, unknown>) {
   const res = await fetch(`${TG_API}/bot${token()}/${method}`, {
     method: "POST",
@@ -29,7 +45,14 @@ export const sendMessage = (
   chat_id: number | string,
   text: string,
   extra: Record<string, unknown> = {},
-) => tgCall("sendMessage", { chat_id, text, parse_mode: "HTML", ...extra });
+) =>
+  tgCall("sendMessage", {
+    chat_id: normalizeChatId(chat_id),
+    text,
+    parse_mode: "HTML",
+    ...extra,
+  });
+
 
 export const answerCallback = (callback_query_id: string, text?: string) =>
   tgCall("answerCallbackQuery", { callback_query_id, text });

@@ -424,7 +424,11 @@ export type Database = {
     }
     Enums: {
       app_role: "admin"
-      bot_user_state: "idle" | "awaiting_tx" | "awaiting_contact"
+      bot_user_state:
+        | "idle"
+        | "awaiting_tx"
+        | "awaiting_contact"
+        | "awaiting_bin"
       deposit_status: "pending" | "approved" | "rejected"
       order_status: "pending" | "fulfilled" | "cancelled"
       stock_status: "available" | "reserved" | "delivered"
@@ -556,7 +560,12 @@ export const Constants = {
   public: {
     Enums: {
       app_role: ["admin"],
-      bot_user_state: ["idle", "awaiting_tx", "awaiting_contact"],
+      bot_user_state: [
+        "idle",
+        "awaiting_tx",
+        "awaiting_contact",
+        "awaiting_bin",
+      ],
       deposit_status: ["pending", "approved", "rejected"],
       order_status: ["pending", "fulfilled", "cancelled"],
       stock_status: ["available", "reserved", "delivered"],
