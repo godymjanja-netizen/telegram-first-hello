@@ -650,11 +650,18 @@ export const broadcastToChannel = createServerFn({ method: "POST" })
       .eq("id", true)
       .maybeSingle();
     const channel = (s as any)?.broadcast_channel_id;
-    if (!channel) throw new Error("Broadcast channel is not configured.");
+    if (!channel) {
+      throw new Error(
+        "Broadcast channel is not configured. Set it in Settings first (e.g. @yourchannel or -100…).",
+      );
+    }
     const { sendMessage } = await import("@/lib/telegram.server");
     const res: any = await sendMessage(channel, data.text);
-    if (res && res.ok === false) {
-      throw new Error(res.description ?? "Telegram rejected the message");
+    if (!res || res.ok === false) {
+      const desc = res?.description ?? "Unknown Telegram error";
+      throw new Error(
+        `Telegram rejected the message: ${desc}. Add the bot to "${channel}" as an admin with "Post messages" permission, and confirm the channel ID (public: @username, private: -100…).`,
+      );
     }
-    return { ok: true };
+    return { ok: true, message_id: res.result?.message_id };
   });
