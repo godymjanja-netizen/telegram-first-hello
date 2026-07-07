@@ -646,80 +646,135 @@ async function handleContactMessage(botUser: any, chatId: number, text: string) 
   }
 }
 
-// --- BIN search ---
+// --- BIN search (universal lookup via binlist.net; always available at $20) ---
+async function lookupBin(bin: string): Promise<{
+  scheme?: string;
+  type?: string;
+  brand?: string;
+  bank?: string;
+  country?: string;
+  country_emoji?: string;
+} | null> {
+  try {
+    const res = await fetch(`https://lookup.binlist.net/${bin}`, {
+      headers: { "Accept-Version": "3" },
+    });
+    if (!res.ok) return null;
+    const d: any = await res.json();
+    return {
+      scheme: d.scheme,
+      type: d.type,
+      brand: d.brand,
+      bank: d.bank?.name,
+      country: d.country?.name,
+      country_emoji: d.country?.emoji,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function getOrCreateBinProduct(bin: string, info: any) {
+  const { data: existing } = await supabaseAdmin
+    .from("products")
+    .select("id, name, price_usd, active")
+    .eq("bin", bin)
+    .maybeSingle();
+  if (existing) {
+    if (!existing.active) {
+      await supabaseAdmin.from("products").update({ active: true }).eq("id", existing.id);
+    }
+    return existing.id as string;
+  }
+
+  // Ensure a "BIN Cards" category exists
+  let categoryId: string | null = null;
+  const { data: cat } = await supabaseAdmin
+    .from("categories")
+    .select("id")
+    .eq("name", "BIN Cards")
+    .maybeSingle();
+  if (cat) categoryId = cat.id;
+  else {
+    const { data: newCat } = await supabaseAdmin
+      .from("categories")
+      .insert({ name: "BIN Cards", active: true, sort_order: 100 })
+      .select("id")
+      .single();
+    categoryId = newCat?.id ?? null;
+  }
+  if (!categoryId) throw new Error("Could not create BIN category");
+
+  const parts = [info?.scheme, info?.type, info?.brand].filter(Boolean).join(" · ");
+  const name = `BIN ${bin}${info?.bank ? " — " + info.bank : ""}`;
+  const description =
+    (parts ? parts.toUpperCase() + "\n" : "") +
+    (info?.country ? `${info.country_emoji ?? ""} ${info.country}` : "");
+
+  const { data: created, error } = await supabaseAdmin
+    .from("products")
+    .insert({
+      category_id: categoryId,
+      name,
+      description,
+      price_usd: DEFAULT_BIN_PRICE_USD,
+      active: true,
+      bin,
+    })
+    .select("id")
+    .single();
+  if (error) throw error;
+  return created!.id as string;
+}
+
 async function handleBinSearch(botUser: any, chatId: number, text: string) {
   const bin = text.replace(/\D/g, "").slice(0, 6);
   if (bin.length !== 6) {
     await sendMessage(
       chatId,
       "Please send exactly <b>6 digits</b> for the BIN, or /cancel.",
-      { parse_mode: "HTML" },
     );
     return;
   }
   await setBotUserState(botUser.id, "idle");
 
-  // Try exact match, then prefix match
-  const { data: exact } = await supabaseAdmin
-    .from("products")
-    .select("id, name, description, price_usd, bin, category_id, active")
-    .eq("bin", bin)
-    .eq("active", true)
-    .limit(10);
+  await sendMessage(chatId, `🔎 Checking BIN <code>${bin}</code>…`);
 
-  let matches = exact ?? [];
-  if (matches.length === 0) {
-    const { data: prefix } = await supabaseAdmin
-      .from("products")
-      .select("id, name, description, price_usd, bin, category_id, active")
-      .like("bin", `${bin}%`)
-      .eq("active", true)
-      .limit(10);
-    matches = prefix ?? [];
-  }
+  const info = await lookupBin(bin);
+  const productId = await getOrCreateBinProduct(bin, info ?? {});
+  const price = DEFAULT_BIN_PRICE_USD;
 
-  if (matches.length === 0) {
-    // No matching product — offer default $20 purchase using a "BIN" product
-    await sendMessage(
-      chatId,
-      `🔍 <b>BIN ${bin}</b>\n\nNo pre-listed product found for this BIN.\nDefault price: <b>${fmtUsd(DEFAULT_BIN_PRICE_USD)}</b>\n\nContact admin to request stock, or browse other cards.`,
-      { reply_markup: mainMenuKeyboard() },
-    );
-    return;
-  }
+  const details =
+    (info
+      ? [
+          info.scheme && `Scheme: <b>${escapeHtml(info.scheme.toUpperCase())}</b>`,
+          info.type && `Type: ${escapeHtml(info.type)}`,
+          info.brand && `Brand: ${escapeHtml(info.brand)}`,
+          info.bank && `Bank: ${escapeHtml(info.bank)}`,
+          info.country &&
+            `Country: ${info.country_emoji ?? ""} ${escapeHtml(info.country)}`,
+        ]
+          .filter(Boolean)
+          .join("\n")
+      : "No public metadata available.") + "\n";
 
-  if (matches.length === 1) {
-    const p: any = matches[0];
-    const price = Number(p.price_usd) > 0 ? Number(p.price_usd) : DEFAULT_BIN_PRICE_USD;
-    await sendMessage(
-      chatId,
-      `🔍 <b>BIN ${escapeHtml(p.bin ?? bin)}</b>\n<b>${escapeHtml(p.name)}</b>\n${escapeHtml(p.description ?? "")}\n\nPrice: <b>${fmtUsd(price)}</b>`,
-      {
-        reply_markup: {
-          inline_keyboard: [
-            [
-              { text: `💳 Buy Now — ${fmtUsd(price)}`, callback_data: `buy:${p.id}` },
-              { text: "🛒 Add to Cart", callback_data: `cart:add:${p.id}` },
-            ],
-            [{ text: "🏠 Main Menu", callback_data: "menu:main" }],
-          ],
-        },
-      },
-    );
-    return;
-  }
-
-  const buttons = matches.map((p: any) => [
-    {
-      text: `${p.bin ?? bin} — ${p.name} — ${fmtUsd(Number(p.price_usd) || DEFAULT_BIN_PRICE_USD)}`,
-      callback_data: `prod:${p.id}`,
-    },
-  ]);
-  buttons.push([{ text: "🏠 Main Menu", callback_data: "menu:main" }]);
   await sendMessage(
     chatId,
-    `🔍 <b>BIN ${bin}</b>\n\nFound ${matches.length} matches — pick one:`,
-    { reply_markup: { inline_keyboard: buttons } },
+    `🔍 <b>BIN ${bin}</b>\n✅ <b>Available</b>\n\n${details}\nPrice: <b>${fmtUsd(price)}</b>`,
+    {
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: `💳 Pay Now — ${fmtUsd(price)}`, callback_data: `buy:${productId}` },
+            { text: "🛒 Add to Cart", callback_data: `cart:add:${productId}` },
+          ],
+          [
+            { text: "🛒 View Cart", callback_data: "menu:cart" },
+            { text: "🏠 Main Menu", callback_data: "menu:main" },
+          ],
+        ],
+      },
+    },
   );
 }
 
