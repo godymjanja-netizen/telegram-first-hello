@@ -805,11 +805,14 @@ async function handleBinSearch(botUser: any, chatId: number, text: string) {
     (info
       ? [
           info.scheme && `Scheme: <b>${escapeHtml(info.scheme.toUpperCase())}</b>`,
-          info.type && `Type: ${escapeHtml(info.type)}`,
-          info.brand && `Brand: ${escapeHtml(info.brand)}`,
-          info.bank && `Bank: ${escapeHtml(info.bank)}`,
+          info.type && `Type: <b>${escapeHtml(info.type.toUpperCase())}</b>`,
+          info.level && `Level: <b>${escapeHtml(info.level.toUpperCase())}</b>`,
+          info.brand && info.brand !== info.level && `Brand: ${escapeHtml(info.brand)}`,
+          info.bank && `Bank: <b>${escapeHtml(info.bank)}</b>`,
           info.country &&
-            `Country: ${info.country_emoji ?? ""} ${escapeHtml(info.country)}`,
+            `Country: ${info.country_emoji ?? ""} ${escapeHtml(info.country)}${info.country_code ? ` (${info.country_code})` : ""}`,
+          info.currency && `Currency: ${escapeHtml(info.currency)}`,
+          info.prepaid ? `Prepaid: yes` : null,
         ]
           .filter(Boolean)
           .join("\n")
