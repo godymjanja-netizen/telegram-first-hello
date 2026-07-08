@@ -71,8 +71,8 @@ export const editMessage = (
     ...extra,
   });
 
-export const mainMenuKeyboard = () => ({
-  inline_keyboard: [
+export const mainMenuKeyboard = (channelLink?: string | null) => {
+  const rows: any[] = [
     [{ text: "🎁 Browse Gift Cards", callback_data: "menu:browse" }],
     [{ text: "🔍 Search BIN", callback_data: "menu:search" }],
     [
@@ -87,8 +87,12 @@ export const mainMenuKeyboard = () => ({
       { text: "₿ Deposit Crypto", callback_data: "menu:deposit" },
       { text: "📩 Contact Admin", callback_data: "menu:contact" },
     ],
-  ],
-});
+  ];
+  if (channelLink && /^https?:\/\//i.test(channelLink)) {
+    rows.push([{ text: "📣 Join our Channel", url: channelLink }]);
+  }
+  return { inline_keyboard: rows };
+};
 
 export const backKeyboard = () => ({
   inline_keyboard: [[{ text: "⬅️ Main Menu", callback_data: "menu:main" }]],
