@@ -606,6 +606,7 @@ export const updateAdminSettings = createServerFn({ method: "POST" })
         admin_chat_id: data.admin_chat_id,
         welcome_message: data.welcome_message,
         broadcast_channel_id: data.broadcast_channel_id ?? null,
+        channel_link: data.channel_link ?? null,
         updated_at: new Date().toISOString(),
       } as any)
       .eq("id", true);
