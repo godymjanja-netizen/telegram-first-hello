@@ -19,6 +19,7 @@ export type Database = {
           admin_chat_id: string
           broadcast_channel_id: string | null
           btc_address: string
+          channel_link: string | null
           id: boolean
           ltc_address: string | null
           sync_secret: string | null
@@ -31,6 +32,7 @@ export type Database = {
           admin_chat_id?: string
           broadcast_channel_id?: string | null
           btc_address?: string
+          channel_link?: string | null
           id?: boolean
           ltc_address?: string | null
           sync_secret?: string | null
@@ -43,6 +45,7 @@ export type Database = {
           admin_chat_id?: string
           broadcast_channel_id?: string | null
           btc_address?: string
+          channel_link?: string | null
           id?: boolean
           ltc_address?: string | null
           sync_secret?: string | null

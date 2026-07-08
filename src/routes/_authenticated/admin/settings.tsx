@@ -37,6 +37,7 @@ function SettingsPage() {
     admin_chat_id: "",
     welcome_message: "",
     broadcast_channel_id: "",
+    channel_link: "",
   });
   const [announcement, setAnnouncement] = useState("");
 
@@ -50,6 +51,7 @@ function SettingsPage() {
         admin_chat_id: (data as any).admin_chat_id ?? "",
         welcome_message: (data as any).welcome_message ?? "",
         broadcast_channel_id: (data as any).broadcast_channel_id ?? "",
+        channel_link: (data as any).channel_link ?? "",
       });
     }
   }, [data]);
@@ -166,6 +168,18 @@ function SettingsPage() {
           />
           <p className="mt-1 text-xs text-muted-foreground">
             Add the bot to the channel as admin with "Post messages" permission.
+          </p>
+        </div>
+
+        <div>
+          <Label>Public channel link (shown in bot menu)</Label>
+          <Input
+            value={form.channel_link}
+            onChange={(e) => setForm({ ...form, channel_link: e.target.value })}
+            placeholder="https://t.me/yourchannel"
+          />
+          <p className="mt-1 text-xs text-muted-foreground">
+            Full https URL. A "📣 Join our Channel" button appears in the bot main menu when set.
           </p>
         </div>
 

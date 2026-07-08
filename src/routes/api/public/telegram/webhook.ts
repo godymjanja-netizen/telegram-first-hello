@@ -87,7 +87,7 @@ async function handleMessage(msg: any) {
     await sendMessage(
       chatId,
       `${settings.welcome_message}\n\nHi ${escapeHtml(from.first_name ?? "there")}! Choose an option:`,
-      { reply_markup: mainMenuKeyboard() },
+      { reply_markup: mainMenuKeyboard((settings as any).channel_link) },
     );
     return;
   }
@@ -200,7 +200,7 @@ async function showMain(chatId: number, messageId: number, from: any) {
     chatId,
     messageId,
     `${settings.welcome_message}\n\nHi ${escapeHtml(from.first_name ?? "there")}! Choose an option:`,
-    { reply_markup: mainMenuKeyboard() },
+    { reply_markup: mainMenuKeyboard((settings as any).channel_link) },
   );
 }
 
@@ -646,15 +646,22 @@ async function handleContactMessage(botUser: any, chatId: number, text: string) 
   }
 }
 
-// --- BIN search (universal lookup via binlist.net; always available at $20) ---
-async function lookupBin(bin: string): Promise<{
+// --- BIN search (universal lookup; always available at $20) ---
+// Queries multiple public BIN databases in parallel and merges the best result.
+export type BinInfo = {
   scheme?: string;
   type?: string;
   brand?: string;
+  level?: string;
   bank?: string;
   country?: string;
+  country_code?: string;
   country_emoji?: string;
-} | null> {
+  prepaid?: boolean;
+  currency?: string;
+};
+
+async function lookupBinlist(bin: string): Promise<BinInfo | null> {
   try {
     const res = await fetch(`https://lookup.binlist.net/${bin}`, {
       headers: { "Accept-Version": "3" },
@@ -667,11 +674,61 @@ async function lookupBin(bin: string): Promise<{
       brand: d.brand,
       bank: d.bank?.name,
       country: d.country?.name,
+      country_code: d.country?.alpha2,
       country_emoji: d.country?.emoji,
+      prepaid: d.prepaid,
+      currency: d.country?.currency,
     };
   } catch {
     return null;
   }
+}
+
+async function lookupHandyApi(bin: string): Promise<BinInfo | null> {
+  try {
+    const res = await fetch(`https://data.handyapi.com/bin/${bin}`);
+    if (!res.ok) return null;
+    const d: any = await res.json();
+    if (d.Status !== "SUCCESS") return null;
+    return {
+      scheme: d.Scheme,
+      type: d.Type,
+      brand: d.CardTier,
+      level: d.CardTier,
+      bank: d.Issuer,
+      country: d.Country?.Name,
+      country_code: d.Country?.A2,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function flagFromCC(cc?: string): string {
+  if (!cc || cc.length !== 2) return "";
+  const A = 0x1f1e6;
+  return String.fromCodePoint(
+    A + cc.toUpperCase().charCodeAt(0) - 65,
+    A + cc.toUpperCase().charCodeAt(1) - 65,
+  );
+}
+
+async function lookupBin(bin: string): Promise<BinInfo | null> {
+  const [a, b] = await Promise.all([lookupBinlist(bin), lookupHandyApi(bin)]);
+  if (!a && !b) return null;
+  const merged: BinInfo = {
+    scheme: a?.scheme ?? b?.scheme,
+    type: a?.type ?? b?.type,
+    brand: a?.brand ?? b?.brand,
+    level: b?.level ?? a?.brand,
+    bank: a?.bank ?? b?.bank,
+    country: a?.country ?? b?.country,
+    country_code: a?.country_code ?? b?.country_code,
+    country_emoji: a?.country_emoji ?? flagFromCC(b?.country_code),
+    prepaid: a?.prepaid,
+    currency: a?.currency,
+  };
+  return merged;
 }
 
 async function getOrCreateBinProduct(bin: string, info: any) {
@@ -748,11 +805,14 @@ async function handleBinSearch(botUser: any, chatId: number, text: string) {
     (info
       ? [
           info.scheme && `Scheme: <b>${escapeHtml(info.scheme.toUpperCase())}</b>`,
-          info.type && `Type: ${escapeHtml(info.type)}`,
-          info.brand && `Brand: ${escapeHtml(info.brand)}`,
-          info.bank && `Bank: ${escapeHtml(info.bank)}`,
+          info.type && `Type: <b>${escapeHtml(info.type.toUpperCase())}</b>`,
+          info.level && `Level: <b>${escapeHtml(info.level.toUpperCase())}</b>`,
+          info.brand && info.brand !== info.level && `Brand: ${escapeHtml(info.brand)}`,
+          info.bank && `Bank: <b>${escapeHtml(info.bank)}</b>`,
           info.country &&
-            `Country: ${info.country_emoji ?? ""} ${escapeHtml(info.country)}`,
+            `Country: ${info.country_emoji ?? ""} ${escapeHtml(info.country)}${info.country_code ? ` (${info.country_code})` : ""}`,
+          info.currency && `Currency: ${escapeHtml(info.currency)}`,
+          info.prepaid ? `Prepaid: yes` : null,
         ]
           .filter(Boolean)
           .join("\n")
