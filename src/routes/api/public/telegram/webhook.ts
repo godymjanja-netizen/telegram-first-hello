@@ -98,6 +98,20 @@ async function handleMessage(msg: any) {
     return;
   }
 
+  if (text.startsWith("/bin")) {
+    const arg = text.slice(4).trim().replace(/\D/g, "");
+    if (arg.length >= 6) {
+      await handleBinSearch(botUser, chatId, arg.slice(0, 6));
+    } else {
+      await setBotUserState(botUser.id, "awaiting_bin");
+      await sendMessage(
+        chatId,
+        "🔍 <b>BIN lookup</b>\n\nSend the first <b>6 digits</b> of a card, or use <code>/bin 411111</code>. Send /cancel to abort.",
+      );
+    }
+    return;
+  }
+
   await sendMessage(chatId, "Use the menu below:", {
     reply_markup: mainMenuKeyboard(),
   });
