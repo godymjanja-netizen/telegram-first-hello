@@ -87,7 +87,7 @@ async function handleMessage(msg: any) {
     await sendMessage(
       chatId,
       `${settings.welcome_message}\n\nHi ${escapeHtml(from.first_name ?? "there")}! Choose an option:`,
-      { reply_markup: mainMenuKeyboard() },
+      { reply_markup: mainMenuKeyboard((settings as any).channel_link) },
     );
     return;
   }
