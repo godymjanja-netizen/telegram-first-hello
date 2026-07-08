@@ -51,6 +51,7 @@ function SettingsPage() {
         admin_chat_id: (data as any).admin_chat_id ?? "",
         welcome_message: (data as any).welcome_message ?? "",
         broadcast_channel_id: (data as any).broadcast_channel_id ?? "",
+        channel_link: (data as any).channel_link ?? "",
       });
     }
   }, [data]);
