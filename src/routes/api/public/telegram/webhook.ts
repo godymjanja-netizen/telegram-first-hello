@@ -200,7 +200,7 @@ async function showMain(chatId: number, messageId: number, from: any) {
     chatId,
     messageId,
     `${settings.welcome_message}\n\nHi ${escapeHtml(from.first_name ?? "there")}! Choose an option:`,
-    { reply_markup: mainMenuKeyboard() },
+    { reply_markup: mainMenuKeyboard((settings as any).channel_link) },
   );
 }
 
