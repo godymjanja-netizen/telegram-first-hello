@@ -171,6 +171,18 @@ function SettingsPage() {
           </p>
         </div>
 
+        <div>
+          <Label>Public channel link (shown in bot menu)</Label>
+          <Input
+            value={form.channel_link}
+            onChange={(e) => setForm({ ...form, channel_link: e.target.value })}
+            placeholder="https://t.me/yourchannel"
+          />
+          <p className="mt-1 text-xs text-muted-foreground">
+            Full https URL. A "📣 Join our Channel" button appears in the bot main menu when set.
+          </p>
+        </div>
+
         <Button onClick={() => save.mutate(form)} disabled={save.isPending}>
           Save channel
         </Button>
