@@ -37,6 +37,7 @@ function SettingsPage() {
     admin_chat_id: "",
     welcome_message: "",
     broadcast_channel_id: "",
+    channel_link: "",
   });
   const [announcement, setAnnouncement] = useState("");
 
