@@ -587,6 +587,7 @@ export const updateAdminSettings = createServerFn({ method: "POST" })
         admin_chat_id: z.string().max(50),
         welcome_message: z.string().max(1000),
         broadcast_channel_id: z.string().max(100).optional().default(""),
+        channel_link: z.string().max(500).optional().default(""),
       })
       .parse(v),
   )
