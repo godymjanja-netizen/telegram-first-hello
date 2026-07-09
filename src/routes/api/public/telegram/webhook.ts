@@ -698,7 +698,7 @@ async function handleContactMessage(botUser: any, chatId: number, text: string) 
   }
 }
 
-// --- BIN search (universal lookup; always available at $20) ---
+// --- BIN search (universal lookup; purchase price only shown inside bot purchase flow) ---
 // Queries multiple public BIN databases in parallel and merges the best result.
 export type BinInfo = {
   scheme?: string;
@@ -836,6 +836,24 @@ async function getOrCreateBinProduct(bin: string, info: any) {
   return created!.id as string;
 }
 
+function formatBinDetails(info: BinInfo | null): string {
+  return info
+    ? [
+        info.scheme && `Scheme: <b>${escapeHtml(info.scheme.toUpperCase())}</b>`,
+        info.type && `Type: <b>${escapeHtml(info.type.toUpperCase())}</b>`,
+        info.level && `Level: <b>${escapeHtml(info.level.toUpperCase())}</b>`,
+        info.brand && info.brand !== info.level && `Brand: ${escapeHtml(info.brand)}`,
+        info.bank && `Bank: <b>${escapeHtml(info.bank)}</b>`,
+        info.country &&
+          `Country: ${info.country_emoji ?? ""} ${escapeHtml(info.country)}${info.country_code ? ` (${info.country_code})` : ""}`,
+        info.currency && `Currency: ${escapeHtml(info.currency)}`,
+        info.prepaid ? `Prepaid: yes` : null,
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : "No public metadata available.";
+}
+
 async function handleBinSearch(botUser: any, chatId: number, text: string) {
   const bin = text.replace(/\D/g, "").slice(0, 6);
   if (bin.length !== 6) {
@@ -851,39 +869,16 @@ async function handleBinSearch(botUser: any, chatId: number, text: string) {
 
   const info = await lookupBin(bin);
   const productId = await getOrCreateBinProduct(bin, info ?? {});
-  const price = DEFAULT_BIN_PRICE_USD;
-
-  const details =
-    (info
-      ? [
-          info.scheme && `Scheme: <b>${escapeHtml(info.scheme.toUpperCase())}</b>`,
-          info.type && `Type: <b>${escapeHtml(info.type.toUpperCase())}</b>`,
-          info.level && `Level: <b>${escapeHtml(info.level.toUpperCase())}</b>`,
-          info.brand && info.brand !== info.level && `Brand: ${escapeHtml(info.brand)}`,
-          info.bank && `Bank: <b>${escapeHtml(info.bank)}</b>`,
-          info.country &&
-            `Country: ${info.country_emoji ?? ""} ${escapeHtml(info.country)}${info.country_code ? ` (${info.country_code})` : ""}`,
-          info.currency && `Currency: ${escapeHtml(info.currency)}`,
-          info.prepaid ? `Prepaid: yes` : null,
-        ]
-          .filter(Boolean)
-          .join("\n")
-      : "No public metadata available.") + "\n";
+  const details = formatBinDetails(info);
 
   await sendMessage(
     chatId,
-    `🔍 <b>BIN ${bin}</b>\n✅ <b>Available</b>\n\n${details}\nPrice: <b>${fmtUsd(price)}</b>`,
+    `🔍 <b>BIN ${bin}</b>\n✅ <b>Available</b>\n\n${details}`,
     {
       reply_markup: {
         inline_keyboard: [
-          [
-            { text: `💳 Pay Now — ${fmtUsd(price)}`, callback_data: `buy:${productId}` },
-            { text: "🛒 Add to Cart", callback_data: `cart:add:${productId}` },
-          ],
-          [
-            { text: "🛒 View Cart", callback_data: "menu:cart" },
-            { text: "🏠 Main Menu", callback_data: "menu:main" },
-          ],
+          [{ text: "💳 Purchase", callback_data: `prod:${productId}` }],
+          [{ text: "🏠 Main Menu", callback_data: "menu:main" }],
         ],
       },
     },
@@ -897,27 +892,11 @@ async function handleBinSearchPublic(chatId: number | string, bin: string) {
     return;
   }
   const info = await lookupBin(bin);
-  const price = DEFAULT_BIN_PRICE_USD;
-  const details =
-    (info
-      ? [
-          info.scheme && `Scheme: <b>${escapeHtml(info.scheme.toUpperCase())}</b>`,
-          info.type && `Type: <b>${escapeHtml(info.type.toUpperCase())}</b>`,
-          info.level && `Level: <b>${escapeHtml(info.level.toUpperCase())}</b>`,
-          info.brand && info.brand !== info.level && `Brand: ${escapeHtml(info.brand)}`,
-          info.bank && `Bank: <b>${escapeHtml(info.bank)}</b>`,
-          info.country &&
-            `Country: ${info.country_emoji ?? ""} ${escapeHtml(info.country)}${info.country_code ? ` (${info.country_code})` : ""}`,
-          info.currency && `Currency: ${escapeHtml(info.currency)}`,
-          info.prepaid ? `Prepaid: yes` : null,
-        ]
-          .filter(Boolean)
-          .join("\n")
-      : "No public metadata available.") + "\n";
+  const details = formatBinDetails(info);
 
   await sendMessage(
     chatId,
-    `🔍 <b>BIN ${bin}</b>\n✅ <b>Available</b>\n\n${details}\nPrice: <b>${fmtUsd(price)}</b>`,
+    `🔍 <b>BIN ${bin}</b>\n✅ <b>Available</b>\n\n${details}`,
   );
 }
 
