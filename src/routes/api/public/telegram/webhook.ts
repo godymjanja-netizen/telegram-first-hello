@@ -55,8 +55,28 @@ export const Route = createFileRoute("/api/public/telegram/webhook")({
 async function handleMessage(msg: any) {
   const from = msg.from;
   const chatId = msg.chat?.id;
-  const text: string = (msg.text ?? "").trim();
-  if (!from || !chatId) return;
+  const chatType: string = msg.chat?.type ?? "private";
+  const rawText: string = (msg.text ?? msg.caption ?? "").trim();
+  if (!chatId) return;
+
+  // Normalize commands: strip "@BotName" suffix so /bin@MyBot works in groups/channels.
+  const text = rawText.replace(/^(\/[A-Za-z0-9_]+)@[A-Za-z0-9_]+/, "$1");
+
+  // Channel posts have no `from` user. Only handle /bin there (public lookup).
+  if (!from || chatType === "channel") {
+    if (text.startsWith("/bin")) {
+      const arg = text.slice(4).trim().replace(/\D/g, "");
+      if (arg.length >= 6) {
+        await handleBinSearchPublic(chatId, arg.slice(0, 6));
+      } else {
+        await sendMessage(
+          chatId,
+          "🔍 <b>BIN lookup</b>\n\nUsage: <code>/bin 411111</code>",
+        );
+      }
+    }
+    return;
+  }
 
   const botUser = await upsertBotUser(from);
 
@@ -73,10 +93,11 @@ async function handleMessage(msg: any) {
       await handleBinSearch(botUser, chatId, text);
       return;
     }
+    // Ignore free-form chatter in groups.
+    if (chatType !== "private") return;
   }
 
   if (text === "/start" || text === "/menu") {
-    // Record subscriber (idempotent) for future channel invites / broadcasts.
     await supabaseAdmin
       .from("subscribers")
       .upsert(
@@ -106,21 +127,33 @@ async function handleMessage(msg: any) {
   if (text.startsWith("/bin")) {
     const arg = text.slice(4).trim().replace(/\D/g, "");
     if (arg.length >= 6) {
-      await handleBinSearch(botUser, chatId, arg.slice(0, 6));
+      // In groups/channels answer inline without requiring state.
+      if (chatType !== "private") {
+        await handleBinSearchPublic(chatId, arg.slice(0, 6));
+      } else {
+        await handleBinSearch(botUser, chatId, arg.slice(0, 6));
+      }
     } else {
-      await setBotUserState(botUser.id, "awaiting_bin");
-      await sendMessage(
-        chatId,
-        "🔍 <b>BIN lookup</b>\n\nSend the first <b>6 digits</b> of a card, or use <code>/bin 411111</code>. Send /cancel to abort.",
-      );
+      if (chatType !== "private") {
+        await sendMessage(chatId, "Usage: <code>/bin 411111</code>");
+      } else {
+        await setBotUserState(botUser.id, "awaiting_bin");
+        await sendMessage(
+          chatId,
+          "🔍 <b>BIN lookup</b>\n\nSend the first <b>6 digits</b> of a card, or use <code>/bin 411111</code>. Send /cancel to abort.",
+        );
+      }
     }
     return;
   }
 
-  await sendMessage(chatId, "Use the menu below:", {
-    reply_markup: mainMenuKeyboard(),
-  });
+  if (chatType === "private") {
+    await sendMessage(chatId, "Use the menu below:", {
+      reply_markup: mainMenuKeyboard(),
+    });
+  }
 }
+
 
 async function handleCallback(cb: any) {
   const from = cb.from;
