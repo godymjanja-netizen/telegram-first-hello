@@ -890,6 +890,37 @@ async function handleBinSearch(botUser: any, chatId: number, text: string) {
   );
 }
 
+async function handleBinSearchPublic(chatId: number | string, bin: string) {
+  bin = bin.replace(/\D/g, "").slice(0, 6);
+  if (bin.length !== 6) {
+    await sendMessage(chatId, "Usage: <code>/bin 411111</code>");
+    return;
+  }
+  const info = await lookupBin(bin);
+  const price = DEFAULT_BIN_PRICE_USD;
+  const details =
+    (info
+      ? [
+          info.scheme && `Scheme: <b>${escapeHtml(info.scheme.toUpperCase())}</b>`,
+          info.type && `Type: <b>${escapeHtml(info.type.toUpperCase())}</b>`,
+          info.level && `Level: <b>${escapeHtml(info.level.toUpperCase())}</b>`,
+          info.brand && info.brand !== info.level && `Brand: ${escapeHtml(info.brand)}`,
+          info.bank && `Bank: <b>${escapeHtml(info.bank)}</b>`,
+          info.country &&
+            `Country: ${info.country_emoji ?? ""} ${escapeHtml(info.country)}${info.country_code ? ` (${info.country_code})` : ""}`,
+          info.currency && `Currency: ${escapeHtml(info.currency)}`,
+          info.prepaid ? `Prepaid: yes` : null,
+        ]
+          .filter(Boolean)
+          .join("\n")
+      : "No public metadata available.") + "\n";
+
+  await sendMessage(
+    chatId,
+    `🔍 <b>BIN ${bin}</b>\n✅ <b>Available</b>\n\n${details}\nPrice: <b>${fmtUsd(price)}</b>`,
+  );
+}
+
 function escapeHtml(s: string) {
   return String(s)
     .replaceAll("&", "&amp;")
