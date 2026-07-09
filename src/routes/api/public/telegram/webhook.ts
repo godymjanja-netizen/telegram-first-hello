@@ -34,8 +34,13 @@ export const Route = createFileRoute("/api/public/telegram/webhook")({
         try {
           if (update.callback_query) {
             await handleCallback(update.callback_query);
-          } else if (update.message ?? update.edited_message) {
-            await handleMessage(update.message ?? update.edited_message);
+          } else {
+            const msg =
+              update.message ??
+              update.edited_message ??
+              update.channel_post ??
+              update.edited_channel_post;
+            if (msg) await handleMessage(msg);
           }
         } catch (err) {
           console.error("[telegram webhook] error:", err);
