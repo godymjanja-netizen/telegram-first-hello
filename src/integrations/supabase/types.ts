@@ -18,6 +18,7 @@ export type Database = {
         Row: {
           admin_chat_id: string
           broadcast_channel_id: string | null
+          browse_label: string
           btc_address: string
           channel_link: string | null
           id: boolean
@@ -26,11 +27,13 @@ export type Database = {
           updated_at: string
           usdt_address: string | null
           usdt_network: string | null
+          website_link: string | null
           welcome_message: string
         }
         Insert: {
           admin_chat_id?: string
           broadcast_channel_id?: string | null
+          browse_label?: string
           btc_address?: string
           channel_link?: string | null
           id?: boolean
@@ -39,11 +42,13 @@ export type Database = {
           updated_at?: string
           usdt_address?: string | null
           usdt_network?: string | null
+          website_link?: string | null
           welcome_message?: string
         }
         Update: {
           admin_chat_id?: string
           broadcast_channel_id?: string | null
+          browse_label?: string
           btc_address?: string
           channel_link?: string | null
           id?: boolean
@@ -52,7 +57,53 @@ export type Database = {
           updated_at?: string
           usdt_address?: string | null
           usdt_network?: string | null
+          website_link?: string | null
           welcome_message?: string
+        }
+        Relationships: []
+      }
+      available_bins: {
+        Row: {
+          active: boolean
+          bank: string | null
+          bin: string
+          brand: string | null
+          card_type: string | null
+          country: string | null
+          created_at: string
+          id: string
+          level: string | null
+          notes: string | null
+          price_usd: number
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          bank?: string | null
+          bin: string
+          brand?: string | null
+          card_type?: string | null
+          country?: string | null
+          created_at?: string
+          id?: string
+          level?: string | null
+          notes?: string | null
+          price_usd?: number
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          bank?: string | null
+          bin?: string
+          brand?: string | null
+          card_type?: string | null
+          country?: string | null
+          created_at?: string
+          id?: string
+          level?: string | null
+          notes?: string | null
+          price_usd?: number
+          updated_at?: string
         }
         Relationships: []
       }
