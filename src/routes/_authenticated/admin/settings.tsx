@@ -38,6 +38,8 @@ function SettingsPage() {
     welcome_message: "",
     broadcast_channel_id: "",
     channel_link: "",
+    website_link: "",
+    browse_label: "Browse Gift Cards",
   });
   const [announcement, setAnnouncement] = useState("");
 
@@ -52,6 +54,8 @@ function SettingsPage() {
         welcome_message: (data as any).welcome_message ?? "",
         broadcast_channel_id: (data as any).broadcast_channel_id ?? "",
         channel_link: (data as any).channel_link ?? "",
+        website_link: (data as any).website_link ?? "",
+        browse_label: (data as any).browse_label ?? "Browse Gift Cards",
       });
     }
   }, [data]);
@@ -130,6 +134,28 @@ function SettingsPage() {
             onChange={(e) => setForm({ ...form, admin_chat_id: e.target.value })}
             placeholder="e.g. 123456789"
           />
+        </div>
+        <div>
+          <Label>Browse button label</Label>
+          <Input
+            value={form.browse_label}
+            onChange={(e) => setForm({ ...form, browse_label: e.target.value })}
+            placeholder="Browse Gift Cards"
+          />
+          <p className="mt-1 text-xs text-muted-foreground">
+            Text of the first button in the bot main menu.
+          </p>
+        </div>
+        <div>
+          <Label>Website link (shown in bot menu)</Label>
+          <Input
+            value={form.website_link}
+            onChange={(e) => setForm({ ...form, website_link: e.target.value })}
+            placeholder="https://binly.xyz"
+          />
+          <p className="mt-1 text-xs text-muted-foreground">
+            A "🌐 Visit our Website" button appears in the bot main menu.
+          </p>
         </div>
         <div>
           <Label>Welcome message</Label>
@@ -212,7 +238,11 @@ function SettingsPage() {
 
       {/* Manual broadcast */}
       <div className="mt-8 max-w-xl rounded-lg border bg-card p-6 space-y-3">
-        <h2 className="text-lg font-semibold">Manual channel broadcast</h2>
+        <h2 className="text-lg font-semibold">Broadcast</h2>
+        <p className="text-xs text-muted-foreground">
+          Sends to your Telegram channel (if set) and to every user who has
+          pressed Start in the bot.
+        </p>
         <Textarea
           rows={4}
           value={announcement}
@@ -223,7 +253,7 @@ function SettingsPage() {
           onClick={() => broadcast.mutate(announcement)}
           disabled={broadcast.isPending || !announcement.trim()}
         >
-          Post to channel
+          Send broadcast
         </Button>
       </div>
     </div>

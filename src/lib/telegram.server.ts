@@ -71,10 +71,15 @@ export const editMessage = (
     ...extra,
   });
 
-export const mainMenuKeyboard = (channelLink?: string | null) => {
+export const mainMenuKeyboard = (settings?: any) => {
+  const browseLabel = settings?.browse_label?.trim() || "Browse Gift Cards";
+  const websiteLink = settings?.website_link?.trim() || "https://binly.xyz";
   const rows: any[] = [
-    [{ text: "🎁 Browse Gift Cards", callback_data: "menu:browse" }],
-    [{ text: "🔍 Search BIN", callback_data: "menu:search" }],
+    [{ text: `🎁 ${browseLabel}`, callback_data: "menu:browse" }],
+    [
+      { text: "🔍 Search BIN", callback_data: "menu:search" },
+      { text: "📋 Available BINs", callback_data: "menu:bins" },
+    ],
     [
       { text: "🛒 Cart", callback_data: "menu:cart" },
       { text: "💰 Balance", callback_data: "menu:balance" },
@@ -88,11 +93,12 @@ export const mainMenuKeyboard = (channelLink?: string | null) => {
       { text: "📩 Contact Admin", callback_data: "menu:contact" },
     ],
   ];
-  if (channelLink && /^https?:\/\//i.test(channelLink)) {
-    rows.push([{ text: "📣 Join our Channel", url: channelLink }]);
+  if (/^https?:\/\//i.test(websiteLink)) {
+    rows.push([{ text: "🌐 Visit our Website", url: websiteLink }]);
   }
   return { inline_keyboard: rows };
 };
+
 
 export const backKeyboard = () => ({
   inline_keyboard: [[{ text: "⬅️ Main Menu", callback_data: "menu:main" }]],
@@ -172,8 +178,11 @@ export async function getSettings() {
       ltc_address: "",
       admin_chat_id: "",
       welcome_message: "Welcome! Use the menu below.",
+      website_link: "https://binly.xyz",
+      browse_label: "Browse Gift Cards",
     }
   );
+
 }
 
 export function fmtUsd(n: number | string | null | undefined) {

@@ -588,6 +588,8 @@ export const updateAdminSettings = createServerFn({ method: "POST" })
         welcome_message: z.string().max(1000),
         broadcast_channel_id: z.string().max(100).optional().default(""),
         channel_link: z.string().max(500).optional().default(""),
+        website_link: z.string().max(500).optional().default(""),
+        browse_label: z.string().max(60).optional().default("Browse Gift Cards"),
       })
       .parse(v),
   )
@@ -607,6 +609,8 @@ export const updateAdminSettings = createServerFn({ method: "POST" })
         welcome_message: data.welcome_message,
         broadcast_channel_id: data.broadcast_channel_id ?? null,
         channel_link: data.channel_link ?? null,
+        website_link: data.website_link || null,
+        browse_label: data.browse_label?.trim() || "Browse Gift Cards",
         updated_at: new Date().toISOString(),
       } as any)
       .eq("id", true);
@@ -652,18 +656,110 @@ export const broadcastToChannel = createServerFn({ method: "POST" })
       .eq("id", true)
       .maybeSingle();
     const channel = (s as any)?.broadcast_channel_id;
-    if (!channel) {
-      throw new Error(
-        "Broadcast channel is not configured. Set it in Settings first (e.g. @yourchannel or -100…).",
-      );
-    }
     const { sendMessage } = await import("@/lib/telegram.server");
-    const res: any = await sendMessage(channel, data.text);
-    if (!res || res.ok === false) {
-      const desc = res?.description ?? "Unknown Telegram error";
+
+    let channelError: string | null = null;
+    if (channel) {
+      const res: any = await sendMessage(channel, data.text);
+      if (!res || res.ok === false) {
+        channelError = res?.description ?? "Unknown Telegram error";
+      }
+    }
+
+    // Always fan out to everyone who pressed Start.
+    const { data: subs } = await supabaseAdmin
+      .from("subscribers")
+      .select("telegram_id");
+    let sent = 0;
+    for (const sub of subs ?? []) {
+      const r: any = await sendMessage((sub as any).telegram_id, data.text);
+      if (r && r.ok !== false) sent++;
+      await new Promise((res) => setTimeout(res, 40));
+    }
+
+    if (!channel && sent === 0) {
       throw new Error(
-        `Telegram rejected the message: ${desc}. Add the bot to "${channel}" as an admin with "Post messages" permission, and confirm the channel ID (public: @username, private: -100…).`,
+        "No broadcast channel configured and no subscribers yet.",
       );
     }
-    return { ok: true, message_id: res.result?.message_id };
+    if (channelError) {
+      throw new Error(
+        `Sent to ${sent} subscriber(s), but the channel rejected the message: ${channelError}. Add the bot to "${channel}" as an admin with "Post messages" permission.`,
+      );
+    }
+    return { ok: true, subscribers: sent, channel: !!channel };
+  });
+
+// -------- Available BINs (manual list) --------
+export const listAvailableBins = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context);
+    const { supabaseAdmin } = await import(
+      "@/integrations/supabase/client.server"
+    );
+    const { data, error } = await supabaseAdmin
+      .from("available_bins")
+      .select("*")
+      .order("bin");
+    if (error) throw new Error(error.message);
+    return data ?? [];
+  });
+
+export const upsertAvailableBin = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v: unknown) =>
+    z
+      .object({
+        id: z.string().uuid().optional(),
+        bin: z.string().regex(/^\d{6,8}$/, "BIN must be 6-8 digits"),
+        brand: z.string().max(60).optional().default(""),
+        card_type: z.string().max(60).optional().default(""),
+        level: z.string().max(60).optional().default(""),
+        bank: z.string().max(120).optional().default(""),
+        country: z.string().max(60).optional().default(""),
+        price_usd: z.number().nonnegative().optional().default(20),
+        notes: z.string().max(500).optional().default(""),
+        active: z.boolean().optional().default(true),
+      })
+      .parse(v),
+  )
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context);
+    const { supabaseAdmin } = await import(
+      "@/integrations/supabase/client.server"
+    );
+    const row = {
+      bin: data.bin,
+      brand: data.brand || null,
+      card_type: data.card_type || null,
+      level: data.level || null,
+      bank: data.bank || null,
+      country: data.country || null,
+      price_usd: data.price_usd,
+      notes: data.notes || null,
+      active: data.active,
+    };
+    const q = data.id
+      ? supabaseAdmin.from("available_bins").update(row).eq("id", data.id)
+      : supabaseAdmin.from("available_bins").insert(row);
+    const { error } = await q;
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const deleteAvailableBin = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v: unknown) => z.object({ id: z.string().uuid() }).parse(v))
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context);
+    const { supabaseAdmin } = await import(
+      "@/integrations/supabase/client.server"
+    );
+    const { error } = await supabaseAdmin
+      .from("available_bins")
+      .delete()
+      .eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
   });

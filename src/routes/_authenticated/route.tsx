@@ -80,6 +80,7 @@ function AuthenticatedLayout() {
     { to: "/admin/categories", label: "Categories" },
     { to: "/admin/products", label: "Products" },
     { to: "/admin/stock", label: "Stock" },
+    { to: "/admin/bins", label: "Available BINs" },
     { to: "/admin/users", label: "Users" },
     { to: "/admin/orders", label: "Orders" },
     { to: "/admin/deposits", label: "Deposits" },
