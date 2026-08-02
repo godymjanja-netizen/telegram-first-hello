@@ -178,8 +178,11 @@ export async function getSettings() {
       ltc_address: "",
       admin_chat_id: "",
       welcome_message: "Welcome! Use the menu below.",
+      website_link: "https://binly.xyz",
+      browse_label: "Browse Gift Cards",
     }
   );
+
 }
 
 export function fmtUsd(n: number | string | null | undefined) {
