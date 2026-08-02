@@ -911,3 +911,33 @@ function escapeHtml(s: string) {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;");
 }
+
+async function showAvailableBins(chatId: number, messageId: number) {
+  const { data } = await supabaseAdmin
+    .from("available_bins")
+    .select("bin, brand, card_type, level, bank, country, price_usd")
+    .eq("active", true)
+    .order("bin")
+    .limit(50);
+
+  if (!data || data.length === 0) {
+    return editMessage(
+      chatId,
+      messageId,
+      "📋 <b>Available BINs</b>\n\nNo BINs listed right now. Check back soon.",
+      { reply_markup: backKeyboard() },
+    );
+  }
+
+  const lines = data.map((b: any) => {
+    const parts = [b.brand, b.card_type, b.level, b.bank, b.country].filter(Boolean);
+    return `<code>${escapeHtml(b.bin)}</code> — ${escapeHtml(parts.join(" · ") || "Available")}`;
+  });
+
+  return editMessage(
+    chatId,
+    messageId,
+    `📋 <b>Available BINs</b>\n\n${lines.join("\n")}\n\nUse <code>/bin 411111</code> to look one up.`,
+    { reply_markup: backKeyboard() },
+  );
+}
