@@ -6,47 +6,38 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   listAvailableBins,
-  upsertAvailableBin,
   deleteAvailableBin,
+  bulkImportBins,
 } from "@/lib/admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/bins")({
   component: BinsPage,
 });
 
-const empty = {
-  id: undefined as string | undefined,
-  bin: "",
-  brand: "",
-  card_type: "",
-  level: "",
-  bank: "",
-  country: "",
-  price_usd: 20,
-  notes: "",
-  active: true,
-};
-
 function BinsPage() {
   const qc = useQueryClient();
   const listFn = useServerFn(listAvailableBins);
-  const saveFn = useServerFn(upsertAvailableBin);
   const delFn = useServerFn(deleteAvailableBin);
-  const [form, setForm] = useState({ ...empty });
+  const importFn = useServerFn(bulkImportBins);
+  const [text, setText] = useState("");
+  const [price, setPrice] = useState(20);
 
   const { data: bins = [] } = useQuery({
     queryKey: ["available-bins"],
     queryFn: () => listFn(),
   });
 
-  const save = useMutation({
-    mutationFn: (input: any) => saveFn({ data: input }),
-    onSuccess: () => {
+  const imp = useMutation({
+    mutationFn: () => importFn({ data: { text, price_usd: price } }),
+    onSuccess: (r: any) => {
       qc.invalidateQueries({ queryKey: ["available-bins"] });
-      setForm({ ...empty });
-      toast.success("Saved");
+      setText("");
+      toast.success(
+        `Added ${r.added} BIN(s)${r.skipped ? `, skipped ${r.skipped} duplicate(s)` : ""}`,
+      );
     },
     onError: (e: any) => toast.error(e?.message ?? "Failed"),
   });
@@ -64,97 +55,38 @@ function BinsPage() {
     <div>
       <h1 className="text-2xl font-semibold">Available BINs</h1>
       <p className="mt-1 text-sm text-muted-foreground">
-        Manually list BINs that are in stock. Users see them under “📋 Available
-        BINs” in the bot.
+        Paste BINs — one per line, comma or space separated. Bank, scheme, type,
+        level and country are looked up automatically.
       </p>
 
       <div className="mt-6 rounded-lg border bg-card p-4">
-        <h2 className="text-sm font-medium">
-          {form.id ? "Edit BIN" : "Add BIN"}
-        </h2>
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+        <Label>Paste BINs</Label>
+        <Textarea
+          rows={8}
+          className="mt-2 font-mono text-sm"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={"411111\n542418, 545231\n4147202512345678"}
+        />
+        <div className="mt-3 flex flex-wrap items-end gap-3">
           <div>
-            <Label>BIN (6-8 digits)</Label>
-            <Input
-              value={form.bin}
-              onChange={(e) =>
-                setForm({ ...form, bin: e.target.value.replace(/\D/g, "") })
-              }
-              placeholder="411111"
-            />
-          </div>
-          <div>
-            <Label>Brand / scheme</Label>
-            <Input
-              value={form.brand}
-              onChange={(e) => setForm({ ...form, brand: e.target.value })}
-              placeholder="VISA"
-            />
-          </div>
-          <div>
-            <Label>Type</Label>
-            <Input
-              value={form.card_type}
-              onChange={(e) => setForm({ ...form, card_type: e.target.value })}
-              placeholder="DEBIT / CREDIT"
-            />
-          </div>
-          <div>
-            <Label>Level</Label>
-            <Input
-              value={form.level}
-              onChange={(e) => setForm({ ...form, level: e.target.value })}
-              placeholder="PLATINUM"
-            />
-          </div>
-          <div>
-            <Label>Bank</Label>
-            <Input
-              value={form.bank}
-              onChange={(e) => setForm({ ...form, bank: e.target.value })}
-              placeholder="Chase"
-            />
-          </div>
-          <div>
-            <Label>Country</Label>
-            <Input
-              value={form.country}
-              onChange={(e) => setForm({ ...form, country: e.target.value })}
-              placeholder="United States"
-            />
-          </div>
-          <div>
-            <Label>Price (USD)</Label>
+            <Label>Price for all (USD)</Label>
             <Input
               type="number"
-              value={form.price_usd}
-              onChange={(e) =>
-                setForm({ ...form, price_usd: Number(e.target.value) })
-              }
+              className="w-32"
+              value={price}
+              onChange={(e) => setPrice(Number(e.target.value))}
             />
           </div>
-          <div className="sm:col-span-2">
-            <Label>Notes</Label>
-            <Input
-              value={form.notes}
-              onChange={(e) => setForm({ ...form, notes: e.target.value })}
-            />
-          </div>
-        </div>
-        <div className="mt-3 flex gap-2">
           <Button
-            disabled={form.bin.length < 6 || save.isPending}
-            onClick={() => save.mutate(form)}
+            disabled={!text.trim() || imp.isPending}
+            onClick={() => imp.mutate()}
           >
-            {form.id ? "Update" : "Add"}
+            {imp.isPending ? "Importing…" : "Import BINs"}
           </Button>
-          {form.id && (
-            <Button variant="outline" onClick={() => setForm({ ...empty })}>
-              Cancel
-            </Button>
-          )}
         </div>
       </div>
+
 
       <div className="mt-6 overflow-hidden rounded-lg border bg-card">
         <table className="w-full text-sm">
