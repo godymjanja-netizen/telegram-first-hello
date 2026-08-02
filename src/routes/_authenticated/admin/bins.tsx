@@ -119,26 +119,7 @@ function BinsPage() {
                 </td>
                 <td className="px-4 py-2">${Number(b.price_usd).toFixed(2)}</td>
                 <td className="px-4 py-2 text-right">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      setForm({
-                        id: b.id,
-                        bin: b.bin ?? "",
-                        brand: b.brand ?? "",
-                        card_type: b.card_type ?? "",
-                        level: b.level ?? "",
-                        bank: b.bank ?? "",
-                        country: b.country ?? "",
-                        price_usd: Number(b.price_usd ?? 20),
-                        notes: b.notes ?? "",
-                        active: b.active ?? true,
-                      })
-                    }
-                  >
-                    Edit
-                  </Button>
+
                   <Button
                     size="sm"
                     variant="destructive"
