@@ -763,3 +763,60 @@ export const deleteAvailableBin = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return { ok: true };
   });
+
+export const bulkImportBins = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v: unknown) =>
+    z
+      .object({
+        text: z.string().min(1).max(20000),
+        price_usd: z.number().nonnegative().optional().default(20),
+      })
+      .parse(v),
+  )
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context);
+    const { supabaseAdmin } = await import(
+      "@/integrations/supabase/client.server"
+    );
+    const { lookupBinMeta, parseBins } = await import("@/lib/bin-lookup.server");
+
+    const bins = parseBins(data.text).slice(0, 200);
+    if (bins.length === 0) throw new Error("No 6-digit BINs found in the text");
+
+    const { data: existingRows } = await supabaseAdmin
+      .from("available_bins")
+      .select("bin")
+      .in("bin", bins);
+    const existing = new Set((existingRows ?? []).map((r: any) => r.bin));
+    const fresh = bins.filter((b) => !existing.has(b));
+
+    const rows: any[] = [];
+    for (let i = 0; i < fresh.length; i += 10) {
+      const chunk = fresh.slice(i, i + 10);
+      const metas = await Promise.all(chunk.map((b) => lookupBinMeta(b)));
+      chunk.forEach((bin, idx) => {
+        const m = metas[idx];
+        rows.push({
+          bin,
+          brand: m?.scheme?.toUpperCase() || null,
+          card_type: m?.type?.toUpperCase() || null,
+          level: m?.level?.toUpperCase() || null,
+          bank: m?.bank || null,
+          country: m?.country || null,
+          price_usd: data.price_usd,
+          active: true,
+        });
+      });
+    }
+
+    if (rows.length) {
+      const { error } = await supabaseAdmin.from("available_bins").insert(rows);
+      if (error) throw new Error(error.message);
+    }
+    return {
+      added: rows.length,
+      skipped: bins.length - rows.length,
+      enriched: rows.filter((r) => r.bank || r.brand).length,
+    };
+  });
