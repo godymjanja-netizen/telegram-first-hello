@@ -113,14 +113,16 @@ async function handleMessage(msg: any) {
     await sendMessage(
       chatId,
       `${settings.welcome_message}\n\nHi ${escapeHtml(from.first_name ?? "there")}! Choose an option:`,
-      { reply_markup: mainMenuKeyboard((settings as any).channel_link) },
+      { reply_markup: mainMenuKeyboard(settings) },
     );
     return;
   }
 
   if (text === "/cancel") {
     await setBotUserState(botUser.id, "idle", { pending_coin: null });
-    await sendMessage(chatId, "Cancelled.", { reply_markup: mainMenuKeyboard() });
+    await sendMessage(chatId, "Cancelled.", {
+      reply_markup: mainMenuKeyboard(await getSettings()),
+    });
     return;
   }
 
@@ -149,7 +151,7 @@ async function handleMessage(msg: any) {
 
   if (chatType === "private") {
     await sendMessage(chatId, "Use the menu below:", {
-      reply_markup: mainMenuKeyboard(),
+      reply_markup: mainMenuKeyboard(await getSettings()),
     });
   }
 }
@@ -181,6 +183,8 @@ async function handleCallback(cb: any) {
           `🔍 <b>Search by BIN</b>\n\nType the first <b>6 digits</b> of the card BIN. Send /cancel to abort.`,
           { reply_markup: backKeyboard() },
         );
+      case "bins":
+        return showAvailableBins(chatId, messageId);
       case "cart":
         return showCart(chatId, messageId, botUser.id);
       case "balance":
@@ -252,7 +256,7 @@ async function showMain(chatId: number, messageId: number, from: any) {
     chatId,
     messageId,
     `${settings.welcome_message}\n\nHi ${escapeHtml(from.first_name ?? "there")}! Choose an option:`,
-    { reply_markup: mainMenuKeyboard((settings as any).channel_link) },
+    { reply_markup: mainMenuKeyboard(settings) },
   );
 }
 
@@ -261,6 +265,7 @@ async function showCategories(chatId: number, messageId: number) {
     .from("categories")
     .select("id, name")
     .eq("active", true)
+    .neq("name", "BIN Cards")
     .order("sort_order", { ascending: true })
     .order("name", { ascending: true });
 
