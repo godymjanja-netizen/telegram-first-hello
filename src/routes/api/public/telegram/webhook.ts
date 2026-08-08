@@ -592,9 +592,6 @@ async function chargeAndCreateOrders(
     notified.add(String(settings.admin_chat_id));
     await sendMessage(settings.admin_chat_id, adminText, { reply_markup: adminKb });
   }
-  if (settings.broadcast_channel_id && !notified.has(String(settings.broadcast_channel_id))) {
-    // no-op: orders are private, never broadcast to channel
-  }
   return true;
 }
 
