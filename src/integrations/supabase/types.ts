@@ -211,24 +211,30 @@ export type Database = {
       }
       contact_messages: {
         Row: {
+          admin_reply: string | null
           created_at: string
           forwarded: boolean
           id: string
           message: string
+          replied_at: string | null
           user_id: string
         }
         Insert: {
+          admin_reply?: string | null
           created_at?: string
           forwarded?: boolean
           id?: string
           message: string
+          replied_at?: string | null
           user_id: string
         }
         Update: {
+          admin_reply?: string | null
           created_at?: string
           forwarded?: boolean
           id?: string
           message?: string
+          replied_at?: string | null
           user_id?: string
         }
         Relationships: [
