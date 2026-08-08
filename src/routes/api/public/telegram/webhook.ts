@@ -231,6 +231,10 @@ async function handleCallback(cb: any) {
     }
   }
 
+  if (ns === "cd" && arg) {
+    return showCountdown(chatId, messageId, arg);
+  }
+
   if (ns === "dep") {
     const coin = arg as Coin;
     if (coin === "BTC" || coin === "USDT" || coin === "LTC") {
@@ -587,9 +591,7 @@ async function chargeAndCreateOrders(
     `TG ID: <code>${botUser.telegram_id}</code>\nTotal: ${fmtUsd(total)}\n\n${summary}\n\n` +
     `${countdownLine(deadline)}`;
   const adminKb = countdownKeyboard(firstOrderId);
-  const notified = new Set<string>();
   if (settings.admin_chat_id) {
-    notified.add(String(settings.admin_chat_id));
     await sendMessage(settings.admin_chat_id, adminText, { reply_markup: adminKb });
   }
   return true;
