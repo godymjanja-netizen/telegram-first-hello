@@ -570,22 +570,83 @@ async function chargeAndCreateOrders(
     .map((i) => `• ${escapeHtml(i.name)} × ${i.quantity} — ${fmtUsd(i.price_usd * i.quantity)}`)
     .join("\n");
 
+  const firstOrderId = created?.[0]?.id as string | undefined;
+  const deadline = Date.now() + DELIVERY_WINDOW_MS;
+
   await editMessage(
     chatId,
     messageId,
-    `✅ <b>Order placed!</b>\n\n${summary}\n\n<b>Total: ${fmtUsd(total)}</b>\nNew balance: ${fmtUsd(newBalance)}\n\nAn admin will send your gift card codes shortly.`,
-    { reply_markup: backKeyboard() },
+    `✅ <b>Order placed!</b>\n\n${summary}\n\n<b>Total: ${fmtUsd(total)}</b>\nNew balance: ${fmtUsd(newBalance)}\n\n${countdownLine(deadline)}`,
+    { reply_markup: countdownKeyboard(firstOrderId) },
   );
 
   const settings = await getSettings();
+  const adminText =
+    `🆕 <b>New order (${created?.length ?? rows.length} item${rows.length > 1 ? "s" : ""})</b>\n` +
+    `User: ${botUser.username ? "@" + botUser.username : botUser.first_name}\n` +
+    `TG ID: <code>${botUser.telegram_id}</code>\nTotal: ${fmtUsd(total)}\n\n${summary}\n\n` +
+    `${countdownLine(deadline)}`;
+  const adminKb = countdownKeyboard(firstOrderId);
+  const notified = new Set<string>();
   if (settings.admin_chat_id) {
-    await sendMessage(
-      settings.admin_chat_id,
-      `🆕 <b>New order (${created?.length ?? rows.length} item${rows.length > 1 ? "s" : ""})</b>\nUser: ${botUser.username ? "@" + botUser.username : botUser.first_name}\nTG ID: <code>${botUser.telegram_id}</code>\nTotal: ${fmtUsd(total)}\n\n${summary}`,
-    );
+    notified.add(String(settings.admin_chat_id));
+    await sendMessage(settings.admin_chat_id, adminText, { reply_markup: adminKb });
+  }
+  if (settings.broadcast_channel_id && !notified.has(String(settings.broadcast_channel_id))) {
+    // no-op: orders are private, never broadcast to channel
   }
   return true;
 }
+
+const DELIVERY_WINDOW_MS = 5 * 60 * 1000;
+
+function countdownLine(deadlineMs: number) {
+  const left = deadlineMs - Date.now();
+  if (left <= 0) return "⏱ <b>Delivery countdown:</b> time is up — delivering now.";
+  const m = Math.floor(left / 60000);
+  const s = Math.floor((left % 60000) / 1000);
+  return `⏱ <b>Delivery countdown:</b> ${m}m ${String(s).padStart(2, "0")}s remaining (5-minute delivery window).`;
+}
+
+function countdownKeyboard(orderId?: string) {
+  const rows: any[] = [];
+  if (orderId) rows.push([{ text: "🔄 Refresh countdown", callback_data: `cd:${orderId}` }]);
+  rows.push([{ text: "⬅️ Main Menu", callback_data: "menu:main" }]);
+  return { inline_keyboard: rows };
+}
+
+async function showCountdown(chatId: number, messageId: number, orderId: string) {
+  const { data: order } = await supabaseAdmin
+    .from("orders")
+    .select("id, status, created_at, price_usd, delivered_code, products(name)")
+    .eq("id", orderId)
+    .maybeSingle();
+  if (!order) return;
+  const name = escapeHtml((order as any).products?.name ?? "Product");
+  if (order.status === "fulfilled") {
+    return editMessage(
+      chatId,
+      messageId,
+      `✅ <b>Delivered</b>\n\n${name} — ${fmtUsd(order.price_usd)}${
+        order.delivered_code ? `\nCode: <code>${escapeHtml(order.delivered_code)}</code>` : ""
+      }`,
+      { reply_markup: backKeyboard() },
+    );
+  }
+  if (order.status === "cancelled") {
+    return editMessage(chatId, messageId, `❌ <b>Order cancelled & refunded</b>\n\n${name}`, {
+      reply_markup: backKeyboard(),
+    });
+  }
+  const deadline = new Date(order.created_at).getTime() + DELIVERY_WINDOW_MS;
+  return editMessage(
+    chatId,
+    messageId,
+    `⏳ <b>Order in progress</b>\n\n${name} — ${fmtUsd(order.price_usd)}\n\n${countdownLine(deadline)}`,
+    { reply_markup: countdownKeyboard(order.id) },
+  );
+}
+
 
 // --- Orders ---
 async function showOrders(chatId: number, messageId: number, userId: string) {
