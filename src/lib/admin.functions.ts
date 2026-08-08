@@ -820,3 +820,42 @@ export const bulkImportBins = createServerFn({ method: "POST" })
       enriched: rows.filter((r) => r.bank || r.brand).length,
     };
   });
+
+// -------- Support replies --------
+export const replyToContact = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v: unknown) =>
+    z
+      .object({ id: z.string().uuid(), text: z.string().min(1).max(4000) })
+      .parse(v),
+  )
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context);
+    const { supabaseAdmin } = await import(
+      "@/integrations/supabase/client.server"
+    );
+    const { data: msg } = await supabaseAdmin
+      .from("contact_messages")
+      .select("*, bot_users(telegram_id)")
+      .eq("id", data.id)
+      .maybeSingle();
+    const chatId = (msg as any)?.bot_users?.telegram_id;
+    if (!chatId) throw new Error("Could not find the Telegram user for this message.");
+
+    const { sendMessage, backKeyboard } = await import("@/lib/telegram.server");
+    const res: any = await sendMessage(
+      chatId,
+      `📩 <b>Support reply</b>\n\n${data.text}`,
+      { reply_markup: backKeyboard() },
+    );
+    if (!res || res.ok === false) {
+      throw new Error(res?.description ?? "Telegram rejected the message.");
+    }
+
+    await supabaseAdmin
+      .from("contact_messages")
+      .update({ admin_reply: data.text, replied_at: new Date().toISOString() } as any)
+      .eq("id", data.id);
+
+    return { ok: true };
+  });
