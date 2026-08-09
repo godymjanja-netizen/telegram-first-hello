@@ -5,7 +5,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { listBotUsers, adjustUserBalance } from "@/lib/admin.functions";
+import { listBotUsers, adjustUserBalance, setUserBlocked } from "@/lib/admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/users")({
   component: UsersPage,
