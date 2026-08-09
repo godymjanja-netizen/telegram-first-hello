@@ -240,6 +240,10 @@ async function handleCallback(cb: any) {
   if (!from || !chatId || !messageId) return;
 
   const botUser = await upsertBotUser(from);
+  if ((botUser as any).blocked) {
+    await answerCallback(cb.id, "🚫 You are blocked from using this bot.");
+    return;
+  }
   await answerCallback(cb.id);
 
   const [ns, arg, arg2] = data.split(":");
