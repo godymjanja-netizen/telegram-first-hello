@@ -15,6 +15,7 @@ function UsersPage() {
   const qc = useQueryClient();
   const listFn = useServerFn(listBotUsers);
   const adjFn = useServerFn(adjustUserBalance);
+  const blockFn = useServerFn(setUserBlocked);
   const { data: users = [] } = useQuery({
     queryKey: ["bot-users"],
     queryFn: () => listFn(),
@@ -25,6 +26,15 @@ function UsersPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["bot-users"] });
       toast.success("Balance updated");
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Failed"),
+  });
+
+  const block = useMutation({
+    mutationFn: (input: any) => blockFn({ data: input }),
+    onSuccess: (_r, v: any) => {
+      qc.invalidateQueries({ queryKey: ["bot-users"] });
+      toast.success(v.blocked ? "User blocked" : "User unblocked");
     },
     onError: (e: any) => toast.error(e?.message ?? "Failed"),
   });
@@ -40,13 +50,14 @@ function UsersPage() {
               <th className="px-4 py-2 font-medium">Name</th>
               <th className="px-4 py-2 font-medium">Balance</th>
               <th className="px-4 py-2 font-medium">Adjust ($)</th>
+              <th className="px-4 py-2 font-medium">Status</th>
               <th className="px-4 py-2"></th>
             </tr>
           </thead>
           <tbody>
             {users.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-6 text-center text-muted-foreground">
+                <td colSpan={6} className="px-4 py-6 text-center text-muted-foreground">
                   No bot users yet.
                 </td>
               </tr>
@@ -57,6 +68,9 @@ function UsersPage() {
                 user={u}
                 onAdjust={(delta) =>
                   adjust.mutate({ user_id: u.id, delta_usd: delta })
+                }
+                onToggleBlock={() =>
+                  block.mutate({ user_id: u.id, blocked: !u.blocked })
                 }
               />
             ))}
@@ -70,9 +84,11 @@ function UsersPage() {
 function UserRow({
   user,
   onAdjust,
+  onToggleBlock,
 }: {
   user: any;
   onAdjust: (delta: number) => void;
+  onToggleBlock: () => void;
 }) {
   const [delta, setDelta] = useState("");
   return (
@@ -97,7 +113,16 @@ function UserRow({
           onChange={(e) => setDelta(e.target.value)}
         />
       </td>
-      <td className="px-4 py-2 text-right">
+      <td className="px-4 py-2">
+        {user.blocked ? (
+          <span className="rounded bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
+            Blocked
+          </span>
+        ) : (
+          <span className="text-xs text-muted-foreground">Active</span>
+        )}
+      </td>
+      <td className="px-4 py-2 text-right space-x-2 whitespace-nowrap">
         <Button
           size="sm"
           disabled={!delta}
@@ -109,6 +134,13 @@ function UserRow({
           }}
         >
           Apply
+        </Button>
+        <Button
+          size="sm"
+          variant={user.blocked ? "outline" : "destructive"}
+          onClick={onToggleBlock}
+        >
+          {user.blocked ? "Unblock" : "Block"}
         </Button>
       </td>
     </tr>
