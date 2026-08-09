@@ -666,28 +666,38 @@ export const broadcastToChannel = createServerFn({ method: "POST" })
       }
     }
 
-    // Always fan out to everyone who pressed Start.
-    const { data: subs } = await supabaseAdmin
-      .from("subscribers")
-      .select("telegram_id");
+    // Fan out to EVERYONE who ever touched the bot: subscribers + bot_users.
+    const [{ data: subs }, { data: botUsers }] = await Promise.all([
+      supabaseAdmin.from("subscribers").select("telegram_id"),
+      supabaseAdmin.from("bot_users").select("telegram_id"),
+    ]);
+    const ids = new Set<string>();
+    for (const row of [...(subs ?? []), ...(botUsers ?? [])]) {
+      const id = (row as any)?.telegram_id;
+      if (id !== null && id !== undefined) ids.add(String(id));
+    }
+
     let sent = 0;
-    for (const sub of subs ?? []) {
-      const r: any = await sendMessage((sub as any).telegram_id, data.text);
+    let failed = 0;
+    for (const id of ids) {
+      const r: any = await sendMessage(id, data.text);
       if (r && r.ok !== false) sent++;
+      else failed++;
       await new Promise((res) => setTimeout(res, 40));
     }
 
-    if (!channel && sent === 0) {
+    if (!channel && ids.size === 0) {
       throw new Error(
-        "No broadcast channel configured and no subscribers yet.",
+        "No broadcast channel configured and nobody has used the bot yet.",
       );
     }
     if (channelError) {
       throw new Error(
-        `Sent to ${sent} subscriber(s), but the channel rejected the message: ${channelError}. Add the bot to "${channel}" as an admin with "Post messages" permission.`,
+        `Sent to ${sent} user(s), but the channel rejected the message: ${channelError}. Add the bot to "${channel}" as an admin with "Post messages" permission.`,
       );
     }
-    return { ok: true, subscribers: sent, channel: !!channel };
+    return { ok: true, subscribers: sent, failed, recipients: ids.size, channel: !!channel };
+
   });
 
 // -------- Available BINs (manual list) --------
