@@ -80,6 +80,26 @@ async function handleMessage(msg: any) {
 
   const botUser = await upsertBotUser(from);
 
+  const settingsForAuth = await getSettings();
+  const isAdminChat =
+    !!settingsForAuth.admin_chat_id &&
+    String(settingsForAuth.admin_chat_id).replace(/^-100/, "") ===
+      String(from.id);
+
+  if (isAdminChat && /^\/(block|unblock|blocked)\b/.test(text)) {
+    await handleAdminBlockCommand(chatId, text);
+    return;
+  }
+
+  if ((botUser as any).blocked) {
+    if (chatType === "private") {
+      await sendMessage(chatId, "🚫 You have been blocked from using this bot.");
+    }
+    return;
+  }
+
+
+
   if (!text.startsWith("/")) {
     if (botUser.state === "awaiting_tx") {
       await handleTxSubmission(botUser, chatId, text);
