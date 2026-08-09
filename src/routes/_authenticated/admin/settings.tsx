@@ -80,10 +80,14 @@ function SettingsPage() {
 
   const broadcast = useMutation({
     mutationFn: (text: string) => broadcastFn({ data: { text } }),
-    onSuccess: () => {
+    onSuccess: (r: any) => {
       setAnnouncement("");
-      toast.success("Broadcast sent");
+      toast.success(
+        `Broadcast sent to ${r?.subscribers ?? 0} user(s)` +
+          (r?.failed ? ` (${r.failed} unreachable)` : ""),
+      );
     },
+
     onError: (e: any) => toast.error(e?.message ?? "Failed"),
   });
 
