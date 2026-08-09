@@ -110,6 +110,7 @@ export type Database = {
       bot_users: {
         Row: {
           balance_usd: number
+          blocked: boolean
           created_at: string
           first_name: string | null
           id: string
@@ -121,6 +122,7 @@ export type Database = {
         }
         Insert: {
           balance_usd?: number
+          blocked?: boolean
           created_at?: string
           first_name?: string | null
           id?: string
@@ -132,6 +134,7 @@ export type Database = {
         }
         Update: {
           balance_usd?: number
+          blocked?: boolean
           created_at?: string
           first_name?: string | null
           id?: string
