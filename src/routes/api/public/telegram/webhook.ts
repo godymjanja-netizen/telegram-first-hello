@@ -176,6 +176,61 @@ async function handleMessage(msg: any) {
   }
 }
 
+async function handleAdminBlockCommand(chatId: number | string, text: string) {
+  const [cmd, ...rest] = text.trim().split(/\s+/);
+  if (cmd === "/blocked") {
+    const { data } = await supabaseAdmin
+      .from("bot_users")
+      .select("telegram_id, username, first_name")
+      .eq("blocked", true as any)
+      .limit(50);
+    if (!data || data.length === 0) {
+      await sendMessage(chatId, "✅ No blocked users.");
+      return;
+    }
+    const lines = data
+      .map(
+        (u: any) =>
+          `• <code>${u.telegram_id}</code>${u.username ? ` @${u.username}` : ""}`,
+      )
+      .join("\n");
+    await sendMessage(chatId, `🚫 <b>Blocked users</b>\n\n${lines}`);
+    return;
+  }
+
+  const target = (rest[0] ?? "").replace(/^@/, "");
+  if (!target) {
+    await sendMessage(
+      chatId,
+      `Usage: <code>${cmd} 123456789</code> or <code>${cmd} @username</code>`,
+    );
+    return;
+  }
+
+  const query = supabaseAdmin.from("bot_users").select("id, telegram_id, username");
+  const { data: user } = /^\d+$/.test(target)
+    ? await query.eq("telegram_id", Number(target)).maybeSingle()
+    : await query.ilike("username", target).maybeSingle();
+
+  if (!user) {
+    await sendMessage(chatId, `❌ No bot user found for <code>${target}</code>.`);
+    return;
+  }
+
+  const blocked = cmd === "/block";
+  await supabaseAdmin
+    .from("bot_users")
+    .update({ blocked } as any)
+    .eq("id", user.id);
+
+  await sendMessage(
+    chatId,
+    `${blocked ? "🚫 Blocked" : "✅ Unblocked"} <code>${user.telegram_id}</code>${
+      user.username ? ` (@${user.username})` : ""
+    }.`,
+  );
+}
+
 
 async function handleCallback(cb: any) {
   const from = cb.from;
