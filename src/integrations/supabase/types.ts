@@ -383,6 +383,42 @@ export type Database = {
           },
         ]
       }
+      payment_methods: {
+        Row: {
+          active: boolean
+          address: string
+          created_at: string
+          id: string
+          instructions: string | null
+          name: string
+          network: string | null
+          sort_order: number
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          address?: string
+          created_at?: string
+          id?: string
+          instructions?: string | null
+          name: string
+          network?: string | null
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          address?: string
+          created_at?: string
+          id?: string
+          instructions?: string | null
+          name?: string
+          network?: string | null
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       products: {
         Row: {
           active: boolean
@@ -423,6 +459,54 @@ export type Database = {
             columns: ["category_id"]
             isOneToOne: false
             referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      reviews: {
+        Row: {
+          approved: boolean
+          comment: string
+          created_at: string
+          id: string
+          product_id: string | null
+          rating: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          approved?: boolean
+          comment?: string
+          created_at?: string
+          id?: string
+          product_id?: string | null
+          rating?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          approved?: boolean
+          comment?: string
+          created_at?: string
+          id?: string
+          product_id?: string | null
+          rating?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reviews_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reviews_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "bot_users"
             referencedColumns: ["id"]
           },
         ]
@@ -492,6 +576,7 @@ export type Database = {
         | "awaiting_tx"
         | "awaiting_contact"
         | "awaiting_bin"
+        | "awaiting_review"
       deposit_status: "pending" | "approved" | "rejected"
       order_status: "pending" | "fulfilled" | "cancelled"
       stock_status: "available" | "reserved" | "delivered"
@@ -628,6 +713,7 @@ export const Constants = {
         "awaiting_tx",
         "awaiting_contact",
         "awaiting_bin",
+        "awaiting_review",
       ],
       deposit_status: ["pending", "approved", "rejected"],
       order_status: ["pending", "fulfilled", "cancelled"],

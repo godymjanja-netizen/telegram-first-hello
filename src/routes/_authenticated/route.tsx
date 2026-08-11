@@ -85,6 +85,8 @@ function AuthenticatedLayout() {
     { to: "/admin/orders", label: "Orders" },
     { to: "/admin/deposits", label: "Deposits" },
     { to: "/admin/contacts", label: "Messages" },
+    { to: "/admin/reviews", label: "Reviews" },
+    { to: "/admin/payments", label: "Payment methods" },
     { to: "/admin/settings", label: "Settings" },
   ] as const;
 

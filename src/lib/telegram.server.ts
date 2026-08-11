@@ -85,6 +85,7 @@ export const mainMenuKeyboard = (settings?: any) => {
       { text: "💰 Balance", callback_data: "menu:balance" },
     ],
     [
+      { text: "⭐ Reviews", callback_data: "menu:reviews" },
       { text: "👤 Profile", callback_data: "menu:profile" },
       { text: "📦 My Orders", callback_data: "menu:orders" },
     ],
@@ -104,14 +105,38 @@ export const backKeyboard = () => ({
   inline_keyboard: [[{ text: "⬅️ Main Menu", callback_data: "menu:main" }]],
 });
 
-export const coinDepositKeyboard = () => ({
-  inline_keyboard: [
+export async function listActivePaymentMethods() {
+  const { data } = await supabaseAdmin
+    .from("payment_methods" as any)
+    .select("*")
+    .eq("active", true)
+    .order("sort_order", { ascending: true })
+    .order("created_at", { ascending: true });
+  return (data ?? []) as any[];
+}
+
+export const coinDepositKeyboard = (extraMethods: any[] = []) => {
+  const rows: any[] = [
     [{ text: "₿ Bitcoin (BTC)", callback_data: "dep:BTC" }],
     [{ text: "₮ Tether (USDT)", callback_data: "dep:USDT" }],
     [{ text: "Ł Litecoin (LTC)", callback_data: "dep:LTC" }],
-    [{ text: "⬅️ Main Menu", callback_data: "menu:main" }],
-  ],
-});
+  ];
+  for (const m of extraMethods) {
+    rows.push([
+      {
+        text: `💠 ${m.name}${m.network ? ` (${m.network})` : ""}`,
+        callback_data: `dep:pm:${m.id}`,
+      },
+    ]);
+  }
+  rows.push([{ text: "⬅️ Main Menu", callback_data: "menu:main" }]);
+  return { inline_keyboard: rows };
+};
+
+export function stars(n: number) {
+  const r = Math.max(1, Math.min(5, Math.round(Number(n) || 0)));
+  return "⭐".repeat(r);
+}
 
 export async function upsertBotUser(from: {
   id: number;
