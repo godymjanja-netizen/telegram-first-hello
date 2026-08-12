@@ -867,11 +867,12 @@ async function handleReviewSubmission(botUser: any, chatId: number, text: string
     user_id: botUser.id,
     rating,
     comment: comment.slice(0, 500),
+    approved: false,
   });
   await setBotUserState(botUser.id, "idle");
   await sendMessage(
     chatId,
-    `✅ Thanks for your review! ${stars(rating)}`,
+    `✅ Thanks for your review! ${stars(rating)}\n\nIt will appear once our team approves it.`,
     { reply_markup: mainMenuKeyboard(await getSettings()) },
   );
   const settings = await getSettings();
