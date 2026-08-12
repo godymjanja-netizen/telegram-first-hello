@@ -1,0 +1,1 @@
+ALTER TABLE public.reviews ALTER COLUMN approved SET DEFAULT false;

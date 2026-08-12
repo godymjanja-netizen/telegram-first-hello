@@ -46,20 +46,30 @@ function ReviewsPage() {
   });
 
   const rows = (data ?? []) as any[];
-  const avg = rows.length
-    ? rows.reduce((a, r) => a + Number(r.rating || 0), 0) / rows.length
-    : 0;
 
   return (
     <div>
       <h1 className="text-2xl font-semibold">Reviews</h1>
       <p className="mt-1 text-sm text-muted-foreground">
-        Only customers who have placed an order can leave a review in the bot.
-        Everyone can read them. Unapprove to hide one.
+        New reviews stay hidden until you approve them. Pending ones are listed
+        first — only approved reviews show in the bot.
       </p>
       {rows.length > 0 && (
         <p className="mt-2 text-sm">
-          Average rating: <strong>{avg.toFixed(1)} / 5</strong> ({rows.length})
+          Pending: <strong>{rows.filter((r) => !r.approved).length}</strong> ·
+          Average rating (approved):{" "}
+          <strong>
+            {(() => {
+              const ap = rows.filter((r) => r.approved);
+              return ap.length
+                ? (
+                    ap.reduce((a, r) => a + Number(r.rating || 0), 0) /
+                    ap.length
+                  ).toFixed(1)
+                : "—";
+            })()}{" "}
+            / 5
+          </strong>
         </p>
       )}
 
@@ -84,19 +94,19 @@ function ReviewsPage() {
                 </span>
                 {!r.approved && (
                   <span className="ml-2 rounded bg-muted px-2 py-0.5 text-xs">
-                    hidden
+                    pending approval
                   </span>
                 )}
               </div>
               <div className="flex gap-2">
                 <Button
                   size="sm"
-                  variant="outline"
+                  variant={r.approved ? "outline" : "default"}
                   onClick={() =>
                     approve.mutate({ id: r.id, approved: !r.approved })
                   }
                 >
-                  {r.approved ? "Hide" : "Show"}
+                  {r.approved ? "Unapprove" : "Approve"}
                 </Button>
                 <Button
                   size="sm"
