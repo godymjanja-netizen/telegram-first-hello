@@ -899,6 +899,7 @@ export const listReviews = createServerFn({ method: "GET" })
     const { data, error } = await supabaseAdmin
       .from("reviews" as any)
       .select("*, bot_users(username, first_name, telegram_id)")
+      .order("approved", { ascending: true })
       .order("created_at", { ascending: false })
       .limit(200);
     if (error) throw new Error(error.message);
