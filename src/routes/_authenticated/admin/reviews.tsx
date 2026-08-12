@@ -46,9 +46,6 @@ function ReviewsPage() {
   });
 
   const rows = (data ?? []) as any[];
-  const avg = rows.length
-    ? rows.reduce((a, r) => a + Number(r.rating || 0), 0) / rows.length
-    : 0;
 
   return (
     <div>
@@ -97,19 +94,19 @@ function ReviewsPage() {
                 </span>
                 {!r.approved && (
                   <span className="ml-2 rounded bg-muted px-2 py-0.5 text-xs">
-                    hidden
+                    pending approval
                   </span>
                 )}
               </div>
               <div className="flex gap-2">
                 <Button
                   size="sm"
-                  variant="outline"
+                  variant={r.approved ? "outline" : "default"}
                   onClick={() =>
                     approve.mutate({ id: r.id, approved: !r.approved })
                   }
                 >
-                  {r.approved ? "Hide" : "Show"}
+                  {r.approved ? "Unapprove" : "Approve"}
                 </Button>
                 <Button
                   size="sm"
