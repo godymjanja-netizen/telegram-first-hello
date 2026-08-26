@@ -12,7 +12,6 @@ import {
   fmtUsd,
   coinAddress,
   listActivePaymentMethods,
-  stars,
   DEFAULT_BIN_PRICE_USD,
   type Coin,
 } from "@/lib/telegram.server";
@@ -109,10 +108,6 @@ async function handleMessage(msg: any) {
     }
     if (botUser.state === "awaiting_contact") {
       await handleContactMessage(botUser, chatId, text);
-      return;
-    }
-    if ((botUser.state as string) === "awaiting_review") {
-      await handleReviewSubmission(botUser, chatId, text);
       return;
     }
     if ((botUser.state as string) === "awaiting_bin") {
@@ -298,8 +293,6 @@ async function handleCallback(cb: any) {
       }
       case "orders":
         return showOrders(chatId, messageId, botUser.id);
-      case "reviews":
-        return showReviews(chatId, messageId, botUser);
       case "deposit":
         return editMessage(
           chatId,
@@ -320,11 +313,6 @@ async function handleCallback(cb: any) {
 
   if (ns === "cd" && arg) {
     return showCountdown(chatId, messageId, arg);
-  }
-
-  if (ns === "rev") {
-    if (arg === "new") return startReview(botUser, chatId, messageId);
-    if (arg === "list") return showReviews(chatId, messageId, botUser);
   }
 
   if (ns === "dep") {
@@ -773,115 +761,6 @@ async function showOrders(chatId: number, messageId: number, userId: string) {
     `📦 <b>My Orders</b>\n\n${lines.join("\n")}`,
     { reply_markup: backKeyboard() },
   );
-}
-
-// --- Reviews ---
-async function userHasPurchased(botUserId: string) {
-  const { count } = await supabaseAdmin
-    .from("orders")
-    .select("*", { count: "exact", head: true })
-    .eq("user_id", botUserId)
-    .neq("status", "cancelled");
-  return (count ?? 0) > 0;
-}
-
-async function reviewsText() {
-  const { data } = await supabaseAdmin
-    .from("reviews" as any)
-    .select("rating, comment, created_at, bot_users(username, first_name)")
-    .eq("approved", true)
-    .order("created_at", { ascending: false })
-    .limit(10);
-  const rows = (data ?? []) as any[];
-  if (rows.length === 0) {
-    return "⭐ <b>Reviews</b>\n\nNo reviews yet. Be the first to leave one after your purchase!";
-  }
-  const avg =
-    rows.reduce((a, r) => a + Number(r.rating || 0), 0) / rows.length;
-  const lines = rows
-    .map((r) => {
-      const who = r.bot_users?.username
-        ? "@" + escapeHtml(r.bot_users.username)
-        : escapeHtml(r.bot_users?.first_name ?? "Customer");
-      return `${stars(r.rating)} — <b>${who}</b>\n${escapeHtml(r.comment || "")}`;
-    })
-    .join("\n\n");
-  return `⭐ <b>Reviews</b>\n\nAverage: ${stars(avg)} (${avg.toFixed(1)}/5 from ${rows.length})\n\n${lines}`;
-}
-
-async function showReviews(chatId: number, messageId: number, botUser: any) {
-  const canReview = await userHasPurchased(botUser.id);
-  const rows: any[] = [];
-  if (canReview) {
-    rows.push([{ text: "✍️ Write a review", callback_data: "rev:new" }]);
-  }
-  rows.push([{ text: "⬅️ Main Menu", callback_data: "menu:main" }]);
-  const body = await reviewsText();
-  await editMessage(
-    chatId,
-    messageId,
-    body +
-      (canReview
-        ? ""
-        : "\n\n<i>Only customers who have placed an order can write a review.</i>"),
-    { reply_markup: { inline_keyboard: rows } },
-  );
-}
-
-async function startReview(botUser: any, chatId: number, messageId: number) {
-  if (!(await userHasPurchased(botUser.id))) {
-    await editMessage(
-      chatId,
-      messageId,
-      "🚫 Only customers who have placed an order can write a review.",
-      { reply_markup: backKeyboard() },
-    );
-    return;
-  }
-  await setBotUserState(botUser.id, "awaiting_review");
-  await editMessage(
-    chatId,
-    messageId,
-    "✍️ <b>Write a review</b>\n\nSend your rating and comment in one message, e.g.\n<code>5 Fast delivery, codes worked perfectly</code>\n\nSend /cancel to abort.",
-    { reply_markup: backKeyboard() },
-  );
-}
-
-async function handleReviewSubmission(botUser: any, chatId: number, text: string) {
-  if (!(await userHasPurchased(botUser.id))) {
-    await setBotUserState(botUser.id, "idle");
-    await sendMessage(chatId, "🚫 Only customers who have ordered can review.");
-    return;
-  }
-  const m = text.trim().match(/^([1-5])\s*(?:\/\s*5)?\s*[-.:]?\s*([\s\S]*)$/);
-  const rating = m ? Number(m[1]) : 5;
-  const comment = (m ? m[2] : text).trim();
-  if (comment.length < 3) {
-    await sendMessage(
-      chatId,
-      "Please include a short comment, e.g. <code>5 Great service</code>. Or /cancel.",
-    );
-    return;
-  }
-  await supabaseAdmin.from("reviews" as any).insert({
-    user_id: botUser.id,
-    rating,
-    comment: comment.slice(0, 500),
-    approved: false,
-  });
-  await setBotUserState(botUser.id, "idle");
-  await sendMessage(
-    chatId,
-    `✅ Thanks for your review! ${stars(rating)}\n\nIt will appear once our team approves it.`,
-    { reply_markup: mainMenuKeyboard(await getSettings()) },
-  );
-  const settings = await getSettings();
-  if (settings.admin_chat_id) {
-    await sendMessage(
-      settings.admin_chat_id,
-      `⭐ <b>New review</b> ${stars(rating)}\nFrom: ${botUser.username ? "@" + escapeHtml(botUser.username) : escapeHtml(botUser.first_name ?? "user")}\n\n${escapeHtml(comment)}`,
-    );
-  }
 }
 
 // --- Deposits (multi-coin) ---

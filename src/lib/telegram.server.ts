@@ -85,7 +85,6 @@ export const mainMenuKeyboard = (settings?: any) => {
       { text: "💰 Balance", callback_data: "menu:balance" },
     ],
     [
-      { text: "⭐ Reviews", callback_data: "menu:reviews" },
       { text: "👤 Profile", callback_data: "menu:profile" },
       { text: "📦 My Orders", callback_data: "menu:orders" },
     ],
