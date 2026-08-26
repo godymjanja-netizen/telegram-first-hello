@@ -73,7 +73,6 @@ export const editMessage = (
 
 export const mainMenuKeyboard = (settings?: any) => {
   const browseLabel = settings?.browse_label?.trim() || "Browse Gift Cards";
-  const websiteLink = settings?.website_link?.trim() || "https://binly.xyz";
   const rows: any[] = [
     [{ text: `🎁 ${browseLabel}`, callback_data: "menu:browse" }],
     [
@@ -93,9 +92,6 @@ export const mainMenuKeyboard = (settings?: any) => {
       { text: "📩 Contact Admin", callback_data: "menu:contact" },
     ],
   ];
-  if (/^https?:\/\//i.test(websiteLink)) {
-    rows.push([{ text: "🌐 Visit our Website", url: websiteLink }]);
-  }
   return { inline_keyboard: rows };
 };
 
@@ -202,7 +198,6 @@ export async function getSettings() {
       ltc_address: "",
       admin_chat_id: "",
       welcome_message: "Welcome! Use the menu below.",
-      website_link: "https://binly.xyz",
       browse_label: "Browse Gift Cards",
     }
   );
