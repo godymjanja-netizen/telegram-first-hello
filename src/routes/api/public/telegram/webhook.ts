@@ -264,7 +264,7 @@ async function handleCallback(cb: any) {
           { reply_markup: backKeyboard() },
         );
       case "bins":
-        return showAvailableBins(chatId, messageId);
+        return showAvailableBins(chatId, messageId, 0);
       case "cart":
         return showCart(chatId, messageId, botUser.id);
       case "balance":
@@ -309,6 +309,10 @@ async function handleCallback(cb: any) {
           { reply_markup: backKeyboard() },
         );
     }
+  }
+
+  if (ns === "bins" && arg === "p") {
+    return showAvailableBins(chatId, messageId, Number(arg2) || 0);
   }
 
   if (ns === "cd" && arg) {
@@ -1085,15 +1089,28 @@ function escapeHtml(s: string) {
     .replaceAll(">", "&gt;");
 }
 
-async function showAvailableBins(chatId: number, messageId: number) {
-  const { data } = await supabaseAdmin
-    .from("available_bins")
-    .select("bin, brand, card_type, level, bank, country, price_usd")
-    .eq("active", true)
-    .order("bin")
-    .limit(50);
+const BINS_PER_PAGE = 8;
 
-  if (!data || data.length === 0) {
+function flag(country?: string | null) {
+  const c = String(country ?? "").trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(c)) return "";
+  return String.fromCodePoint(
+    ...[...c].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65),
+  );
+}
+
+async function showAvailableBins(
+  chatId: number,
+  messageId: number,
+  page = 0,
+) {
+  const { count } = await supabaseAdmin
+    .from("available_bins")
+    .select("*", { count: "exact", head: true })
+    .eq("active", true);
+
+  const total = count ?? 0;
+  if (total === 0) {
     return editMessage(
       chatId,
       messageId,
@@ -1102,15 +1119,45 @@ async function showAvailableBins(chatId: number, messageId: number) {
     );
   }
 
-  const lines = data.map((b: any) => {
-    const parts = [b.brand, b.card_type, b.level, b.bank, b.country].filter(Boolean);
-    return `<code>${escapeHtml(b.bin)}</code> — ${escapeHtml(parts.join(" · ") || "Available")}`;
+  const pages = Math.max(1, Math.ceil(total / BINS_PER_PAGE));
+  const p = Math.min(Math.max(0, page), pages - 1);
+
+  const { data } = await supabaseAdmin
+    .from("available_bins")
+    .select("bin, brand, card_type, level, bank, country")
+    .eq("active", true)
+    .order("bin")
+    .range(p * BINS_PER_PAGE, p * BINS_PER_PAGE + BINS_PER_PAGE - 1);
+
+  const blocks = (data ?? []).map((b: any) => {
+    const head = [b.brand, b.card_type, b.level].filter(Boolean).join(" · ");
+    const bankLine = b.bank ? `\n   🏦 ${escapeHtml(b.bank)}` : "";
+    const geo = [flag(b.country), b.country].filter(Boolean).join(" ");
+    const geoLine = geo ? `\n   🌍 ${escapeHtml(geo)}` : "";
+    return (
+      `💳 <code>${escapeHtml(b.bin)}</code> — ✅ Available` +
+      (head ? `\n   ${escapeHtml(head)}` : "") +
+      bankLine +
+      geoLine
+    );
   });
+
+  const navRow: any[] = [];
+  if (p > 0) navRow.push({ text: "⬅️ Prev", callback_data: `bins:p:${p - 1}` });
+  if (p < pages - 1)
+    navRow.push({ text: "Next ➡️", callback_data: `bins:p:${p + 1}` });
+
+  const rows: any[] = [];
+  if (navRow.length) rows.push(navRow);
+  rows.push([{ text: "🔍 Search a BIN", callback_data: "menu:search" }]);
+  rows.push([{ text: "⬅️ Main Menu", callback_data: "menu:main" }]);
 
   return editMessage(
     chatId,
     messageId,
-    `📋 <b>Available BINs</b>\n\n${lines.join("\n")}\n\nUse <code>/bin 411111</code> to look one up.`,
-    { reply_markup: backKeyboard() },
+    `📋 <b>Available BINs</b>\n<i>${total} in stock · page ${p + 1}/${pages}</i>\n\n` +
+      `${blocks.join("\n\n")}\n\n` +
+      `Tap <b>Search a BIN</b> or send <code>/bin 411111</code> to check any BIN.`,
+    { reply_markup: { inline_keyboard: rows } },
   );
 }

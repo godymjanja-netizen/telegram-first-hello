@@ -151,17 +151,6 @@ function SettingsPage() {
           </p>
         </div>
         <div>
-          <Label>Website link (shown in bot menu)</Label>
-          <Input
-            value={form.website_link}
-            onChange={(e) => setForm({ ...form, website_link: e.target.value })}
-            placeholder="https://binly.xyz"
-          />
-          <p className="mt-1 text-xs text-muted-foreground">
-            A "🌐 Visit our Website" button appears in the bot main menu.
-          </p>
-        </div>
-        <div>
           <Label>Welcome message</Label>
           <Textarea
             rows={3}
