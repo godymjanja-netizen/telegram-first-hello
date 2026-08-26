@@ -888,58 +888,6 @@ export const replyToContact = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-// --- Reviews ---
-export const listReviews = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
-    await assertAdmin(context);
-    const { supabaseAdmin } = await import(
-      "@/integrations/supabase/client.server"
-    );
-    const { data, error } = await supabaseAdmin
-      .from("reviews" as any)
-      .select("*, bot_users(username, first_name, telegram_id)")
-      .order("approved", { ascending: true })
-      .order("created_at", { ascending: false })
-      .limit(200);
-    if (error) throw new Error(error.message);
-    return data ?? [];
-  });
-
-export const setReviewApproved = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((v: unknown) =>
-    z.object({ id: z.string().uuid(), approved: z.boolean() }).parse(v),
-  )
-  .handler(async ({ context, data }) => {
-    await assertAdmin(context);
-    const { supabaseAdmin } = await import(
-      "@/integrations/supabase/client.server"
-    );
-    const { error } = await supabaseAdmin
-      .from("reviews" as any)
-      .update({ approved: data.approved } as any)
-      .eq("id", data.id);
-    if (error) throw new Error(error.message);
-    return { ok: true };
-  });
-
-export const deleteReview = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((v: unknown) => z.object({ id: z.string().uuid() }).parse(v))
-  .handler(async ({ context, data }) => {
-    await assertAdmin(context);
-    const { supabaseAdmin } = await import(
-      "@/integrations/supabase/client.server"
-    );
-    const { error } = await supabaseAdmin
-      .from("reviews" as any)
-      .delete()
-      .eq("id", data.id);
-    if (error) throw new Error(error.message);
-    return { ok: true };
-  });
-
 // --- Extra payment methods ---
 export const listPaymentMethods = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
