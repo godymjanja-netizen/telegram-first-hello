@@ -312,7 +312,22 @@ async function handleCallback(cb: any) {
   }
 
   if (ns === "bins" && arg === "p") {
-    return showAvailableBins(chatId, messageId, Number(arg2) || 0);
+    return showBinBrowser(chatId, messageId, { p: Number(arg2) || 0 });
+  }
+
+  // Filtered BIN browser: bx:<filters>
+  if (ns === "bx") {
+    return showBinBrowser(chatId, messageId, decodeFilters(data.slice(3)));
+  }
+
+  // Filter option picker: bo:<field>:<filters>
+  if (ns === "bo" && arg) {
+    return showBinFilterOptions(
+      chatId,
+      messageId,
+      arg,
+      decodeFilters(data.split(":").slice(2).join(":")),
+    );
   }
 
   if (ns === "cd" && arg) {
