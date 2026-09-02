@@ -264,7 +264,7 @@ async function handleCallback(cb: any) {
           { reply_markup: backKeyboard() },
         );
       case "bins":
-        return showAvailableBins(chatId, messageId, 0);
+        return showBinBrowser(chatId, messageId, {});
       case "cart":
         return showCart(chatId, messageId, botUser.id);
       case "balance":
