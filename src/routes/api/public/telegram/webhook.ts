@@ -264,7 +264,7 @@ async function handleCallback(cb: any) {
           { reply_markup: backKeyboard() },
         );
       case "bins":
-        return showAvailableBins(chatId, messageId, 0);
+        return showBinBrowser(chatId, messageId, {});
       case "cart":
         return showCart(chatId, messageId, botUser.id);
       case "balance":
@@ -312,7 +312,22 @@ async function handleCallback(cb: any) {
   }
 
   if (ns === "bins" && arg === "p") {
-    return showAvailableBins(chatId, messageId, Number(arg2) || 0);
+    return showBinBrowser(chatId, messageId, { p: Number(arg2) || 0 });
+  }
+
+  // Filtered BIN browser: bx:<filters>
+  if (ns === "bx") {
+    return showBinBrowser(chatId, messageId, decodeFilters(data.slice(3)));
+  }
+
+  // Filter option picker: bo:<field>:<filters>
+  if (ns === "bo" && arg) {
+    return showBinFilterOptions(
+      chatId,
+      messageId,
+      arg,
+      decodeFilters(data.split(":").slice(2).join(":")),
+    );
   }
 
   if (ns === "cd" && arg) {
@@ -1090,6 +1105,7 @@ function escapeHtml(s: string) {
 }
 
 const BINS_PER_PAGE = 8;
+const OPTIONS_PER_PAGE = 8;
 
 function flag(country?: string | null) {
   const c = String(country ?? "").trim().toUpperCase();
@@ -1099,33 +1115,130 @@ function flag(country?: string | null) {
   );
 }
 
-async function showAvailableBins(
+// --- Filter state encoding (kept short: Telegram callback_data max 64 bytes) ---
+type BinFilters = {
+  br?: string; // brand
+  ty?: string; // card_type
+  lv?: string; // level
+  bk?: string; // bank (prefix match)
+  co?: string; // country
+  p?: number; // results page
+  o?: number; // options page
+};
+
+const FILTER_FIELDS: Record<
+  string,
+  { column: string; label: string; icon: string; prefix?: boolean }
+> = {
+  br: { column: "brand", label: "Brand", icon: "🏷" },
+  ty: { column: "card_type", label: "Type", icon: "💳" },
+  lv: { column: "level", label: "Level", icon: "⭐" },
+  bk: { column: "bank", label: "Bank", icon: "🏦", prefix: true },
+  co: { column: "country", label: "Country", icon: "🌍" },
+};
+
+function encodeFilters(f: BinFilters): string {
+  const parts: string[] = [];
+  for (const k of ["br", "ty", "lv", "bk", "co"] as const) {
+    const v = f[k];
+    if (v) parts.push(`${k}=${String(v).slice(0, 14).replace(/[;:=]/g, "")}`);
+  }
+  if (f.p) parts.push(`p=${f.p}`);
+  if (f.o) parts.push(`o=${f.o}`);
+  return parts.join(";");
+}
+
+function decodeFilters(enc?: string): BinFilters {
+  const f: BinFilters = {};
+  for (const part of (enc ?? "").split(";")) {
+    const [k, ...rest] = part.split("=");
+    const v = rest.join("=");
+    if (!k || !v) continue;
+    if (k === "p" || k === "o") (f as any)[k] = Number(v) || 0;
+    else if (k in FILTER_FIELDS) (f as any)[k] = v;
+  }
+  return f;
+}
+
+function applyBinFilters(query: any, f: BinFilters) {
+  let q = query.eq("active", true);
+  for (const [key, meta] of Object.entries(FILTER_FIELDS)) {
+    const v = (f as any)[key];
+    if (!v) continue;
+    q = meta.prefix ? q.ilike(meta.column, `${v}%`) : q.ilike(meta.column, v);
+  }
+  return q;
+}
+
+function activeFilterSummary(f: BinFilters): string {
+  const bits = Object.entries(FILTER_FIELDS)
+    .map(([key, meta]) => {
+      const v = (f as any)[key];
+      return v ? `${meta.icon} ${escapeHtml(String(v))}` : null;
+    })
+    .filter(Boolean);
+  return bits.length ? bits.join(" · ") : "No filters — showing everything";
+}
+
+function filterButtons(f: BinFilters) {
+  const base: BinFilters = { ...f, p: 0, o: 0 };
+  const rows: any[] = [];
+  const keys = Object.keys(FILTER_FIELDS);
+  for (let i = 0; i < keys.length; i += 2) {
+    rows.push(
+      keys.slice(i, i + 2).map((k) => {
+        const meta = FILTER_FIELDS[k]!;
+        const v = (f as any)[k];
+        return {
+          text: `${meta.icon} ${v ? String(v).slice(0, 12) : meta.label}`,
+          callback_data: `bo:${k}:${encodeFilters(base)}`,
+        };
+      }),
+    );
+  }
+  return rows;
+}
+
+async function showBinBrowser(
   chatId: number,
   messageId: number,
-  page = 0,
+  f: BinFilters,
 ) {
-  const { count } = await supabaseAdmin
-    .from("available_bins")
-    .select("*", { count: "exact", head: true })
-    .eq("active", true);
+  const { count } = await applyBinFilters(
+    supabaseAdmin.from("available_bins").select("*", { count: "exact", head: true }),
+    f,
+  );
 
   const total = count ?? 0;
+  const hasFilters = Object.keys(FILTER_FIELDS).some((k) => (f as any)[k]);
+  const rows: any[] = [];
+
   if (total === 0) {
+    rows.push(...filterButtons(f));
+    if (hasFilters)
+      rows.push([{ text: "♻️ Clear filters", callback_data: "bx:" }]);
+    rows.push([{ text: "🔍 Search a BIN", callback_data: "menu:search" }]);
+    rows.push([{ text: "⬅️ Main Menu", callback_data: "menu:main" }]);
     return editMessage(
       chatId,
       messageId,
-      "📋 <b>Available BINs</b>\n\nNo BINs listed right now. Check back soon.",
-      { reply_markup: backKeyboard() },
+      `📋 <b>Available BINs</b>\n${activeFilterSummary(f)}\n\n` +
+        (hasFilters
+          ? "No BINs match these filters. Try clearing one."
+          : "No BINs listed right now. Check back soon."),
+      { reply_markup: { inline_keyboard: rows } },
     );
   }
 
   const pages = Math.max(1, Math.ceil(total / BINS_PER_PAGE));
-  const p = Math.min(Math.max(0, page), pages - 1);
+  const p = Math.min(Math.max(0, f.p ?? 0), pages - 1);
 
-  const { data } = await supabaseAdmin
-    .from("available_bins")
-    .select("bin, brand, card_type, level, bank, country")
-    .eq("active", true)
+  const { data } = await applyBinFilters(
+    supabaseAdmin
+      .from("available_bins")
+      .select("bin, brand, card_type, level, bank, country"),
+    f,
+  )
     .order("bin")
     .range(p * BINS_PER_PAGE, p * BINS_PER_PAGE + BINS_PER_PAGE - 1);
 
@@ -1143,11 +1256,20 @@ async function showAvailableBins(
   });
 
   const navRow: any[] = [];
-  if (p > 0) navRow.push({ text: "⬅️ Prev", callback_data: `bins:p:${p - 1}` });
+  if (p > 0)
+    navRow.push({
+      text: "⬅️ Prev",
+      callback_data: `bx:${encodeFilters({ ...f, p: p - 1 })}`,
+    });
   if (p < pages - 1)
-    navRow.push({ text: "Next ➡️", callback_data: `bins:p:${p + 1}` });
+    navRow.push({
+      text: "Next ➡️",
+      callback_data: `bx:${encodeFilters({ ...f, p: p + 1 })}`,
+    });
 
-  const rows: any[] = [];
+  rows.push(...filterButtons(f));
+  if (hasFilters)
+    rows.push([{ text: "♻️ Clear filters", callback_data: "bx:" }]);
   if (navRow.length) rows.push(navRow);
   rows.push([{ text: "🔍 Search a BIN", callback_data: "menu:search" }]);
   rows.push([{ text: "⬅️ Main Menu", callback_data: "menu:main" }]);
@@ -1155,9 +1277,91 @@ async function showAvailableBins(
   return editMessage(
     chatId,
     messageId,
-    `📋 <b>Available BINs</b>\n<i>${total} in stock · page ${p + 1}/${pages}</i>\n\n` +
+    `📋 <b>Available BINs</b>\n${activeFilterSummary(f)}\n` +
+      `<i>${total} match · page ${p + 1}/${pages}</i>\n\n` +
       `${blocks.join("\n\n")}\n\n` +
-      `Tap <b>Search a BIN</b> or send <code>/bin 411111</code> to check any BIN.`,
+      `Tap a filter above, or send <code>/bin 411111</code> to check any BIN.`,
     { reply_markup: { inline_keyboard: rows } },
   );
 }
+
+async function showBinFilterOptions(
+  chatId: number,
+  messageId: number,
+  field: string,
+  f: BinFilters,
+) {
+  const meta = FILTER_FIELDS[field];
+  if (!meta) return showBinBrowser(chatId, messageId, f);
+
+  // Distinct values within the currently filtered set (ignore this field itself).
+  const others: BinFilters = { ...f };
+  delete (others as any)[field];
+
+  const { data } = await applyBinFilters(
+    supabaseAdmin.from("available_bins").select(meta.column),
+    others,
+  ).limit(1000);
+
+  const seen = new Map<string, number>();
+  for (const row of (data ?? []) as any[]) {
+    const raw = row[meta.column];
+    if (!raw) continue;
+    const v = String(raw).trim();
+    seen.set(v, (seen.get(v) ?? 0) + 1);
+  }
+  const values = [...seen.entries()].sort((a, b) =>
+    b[1] - a[1] || a[0].localeCompare(b[0]),
+  );
+
+  const pages = Math.max(1, Math.ceil(values.length / OPTIONS_PER_PAGE));
+  const op = Math.min(Math.max(0, f.o ?? 0), pages - 1);
+  const slice = values.slice(op * OPTIONS_PER_PAGE, (op + 1) * OPTIONS_PER_PAGE);
+
+  const rows: any[] = slice.map(([v, n]) => [
+    {
+      text: `${meta.icon} ${v.slice(0, 24)} (${n})`,
+      callback_data: `bx:${encodeFilters({ ...others, [field]: v, p: 0, o: 0 } as BinFilters)}`,
+    },
+  ]);
+
+  const nav: any[] = [];
+  if (op > 0)
+    nav.push({
+      text: "⬅️ Prev",
+      callback_data: `bo:${field}:${encodeFilters({ ...f, o: op - 1 })}`,
+    });
+  if (op < pages - 1)
+    nav.push({
+      text: "Next ➡️",
+      callback_data: `bo:${field}:${encodeFilters({ ...f, o: op + 1 })}`,
+    });
+  if (nav.length) rows.push(nav);
+
+  if ((f as any)[field])
+    rows.push([
+      {
+        text: `✖️ Clear ${meta.label.toLowerCase()}`,
+        callback_data: `bx:${encodeFilters({ ...others, p: 0, o: 0 })}`,
+      },
+    ]);
+  rows.push([
+    {
+      text: "⬅️ Back to results",
+      callback_data: `bx:${encodeFilters({ ...f, o: 0 })}`,
+    },
+  ]);
+
+  return editMessage(
+    chatId,
+    messageId,
+    `${meta.icon} <b>Filter by ${escapeHtml(meta.label)}</b>\n` +
+      `${activeFilterSummary(others)}\n` +
+      `<i>page ${op + 1}/${pages}</i>\n\n` +
+      (values.length
+        ? "Pick a value to narrow the list:"
+        : "No values available for this filter."),
+    { reply_markup: { inline_keyboard: rows } },
+  );
+}
+
