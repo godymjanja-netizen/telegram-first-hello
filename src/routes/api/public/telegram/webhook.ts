@@ -1301,6 +1301,12 @@ async function showBinBrowser(
       callback_data: `bx:${encodeFilters({ ...f, p: p + 1 })}`,
     });
 
+  // One tap-to-buy button per listed BIN (2 per row)
+  const buyBtns = (data ?? []).map((b: any) => ({
+    text: `🛒 Buy ${b.bin}`,
+    callback_data: `bb:${b.bin}`,
+  }));
+  for (let i = 0; i < buyBtns.length; i += 2) rows.push(buyBtns.slice(i, i + 2));
   rows.push(...filterButtons(f));
   if (hasFilters)
     rows.push([{ text: "♻️ Clear filters", callback_data: "bx:" }]);
