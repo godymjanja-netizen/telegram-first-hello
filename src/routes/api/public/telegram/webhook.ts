@@ -1320,7 +1320,7 @@ async function showBinBrowser(
     `📋 <b>Available BINs</b>\n${activeFilterSummary(f)}\n` +
       `<i>${total} match · page ${p + 1}/${pages}</i>\n\n` +
       `${blocks.join("\n\n")}\n\n` +
-      `Tap a filter above, or send <code>/bin 411111</code> to check any BIN.`,
+      `👇 Tap <b>🛒 Buy</b> on any BIN to purchase instantly, or filter to find your match.`,
     { reply_markup: { inline_keyboard: rows } },
   );
 }
