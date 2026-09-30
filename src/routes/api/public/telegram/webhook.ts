@@ -330,6 +330,27 @@ async function handleCallback(cb: any) {
     );
   }
 
+  // Buy a specific listed BIN: bb:<bin>
+  if (ns === "bb" && /^\d{6}$/.test(arg ?? "")) {
+    const { data: ab } = await supabaseAdmin
+      .from("available_bins")
+      .select("*")
+      .eq("bin", arg)
+      .eq("active", true)
+      .maybeSingle();
+    if (!ab) {
+      return editMessage(chatId, messageId, "❌ This BIN is no longer available.", {
+        reply_markup: { inline_keyboard: [[{ text: "📋 Available BINs", callback_data: "bx:" }]] },
+      });
+    }
+    const productId = await getOrCreateBinProduct(
+      arg,
+      { scheme: ab.brand, type: ab.card_type, brand: ab.level, bank: ab.bank, country: ab.country },
+      Number(ab.price_usd),
+    );
+    return showProductDetail(chatId, messageId, productId);
+  }
+
   if (ns === "cd" && arg) {
     return showCountdown(chatId, messageId, arg);
   }
@@ -980,16 +1001,29 @@ async function lookupBin(bin: string): Promise<BinInfo | null> {
   return merged;
 }
 
-async function getOrCreateBinProduct(bin: string, info: any) {
+async function getOrCreateBinProduct(bin: string, info: any, price?: number) {
+  // Admin-listed price wins over the default.
+  if (price === undefined) {
+    const { data: ab } = await supabaseAdmin
+      .from("available_bins")
+      .select("price_usd")
+      .eq("bin", bin)
+      .maybeSingle();
+    if (ab) price = Number(ab.price_usd);
+  }
+  const finalPrice = price && price > 0 ? price : DEFAULT_BIN_PRICE_USD;
   const { data: existing } = await supabaseAdmin
     .from("products")
     .select("id, name, price_usd, active")
     .eq("bin", bin)
+    .limit(1)
     .maybeSingle();
   if (existing) {
-    if (!existing.active) {
-      await supabaseAdmin.from("products").update({ active: true }).eq("id", existing.id);
-    }
+    const patch: any = {};
+    if (!existing.active) patch.active = true;
+    if (Number(existing.price_usd) !== finalPrice) patch.price_usd = finalPrice;
+    if (Object.keys(patch).length)
+      await supabaseAdmin.from("products").update(patch).eq("id", existing.id);
     return existing.id as string;
   }
 
@@ -1023,7 +1057,7 @@ async function getOrCreateBinProduct(bin: string, info: any) {
       category_id: categoryId,
       name,
       description,
-      price_usd: DEFAULT_BIN_PRICE_USD,
+      price_usd: finalPrice,
       active: true,
       bin,
     })
@@ -1267,6 +1301,12 @@ async function showBinBrowser(
       callback_data: `bx:${encodeFilters({ ...f, p: p + 1 })}`,
     });
 
+  // One tap-to-buy button per listed BIN (2 per row)
+  const buyBtns = (data ?? []).map((b: any) => ({
+    text: `🛒 Buy ${b.bin}`,
+    callback_data: `bb:${b.bin}`,
+  }));
+  for (let i = 0; i < buyBtns.length; i += 2) rows.push(buyBtns.slice(i, i + 2));
   rows.push(...filterButtons(f));
   if (hasFilters)
     rows.push([{ text: "♻️ Clear filters", callback_data: "bx:" }]);
@@ -1280,7 +1320,7 @@ async function showBinBrowser(
     `📋 <b>Available BINs</b>\n${activeFilterSummary(f)}\n` +
       `<i>${total} match · page ${p + 1}/${pages}</i>\n\n` +
       `${blocks.join("\n\n")}\n\n` +
-      `Tap a filter above, or send <code>/bin 411111</code> to check any BIN.`,
+      `👇 Tap <b>🛒 Buy</b> on any BIN to purchase instantly, or filter to find your match.`,
     { reply_markup: { inline_keyboard: rows } },
   );
 }
