@@ -1057,7 +1057,7 @@ async function getOrCreateBinProduct(bin: string, info: any, price?: number) {
       category_id: categoryId,
       name,
       description,
-      price_usd: DEFAULT_BIN_PRICE_USD,
+      price_usd: finalPrice,
       active: true,
       bin,
     })
