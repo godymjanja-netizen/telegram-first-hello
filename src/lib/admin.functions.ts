@@ -859,6 +859,15 @@ export const bulkImportBins = createServerFn({ method: "POST" })
     if (rows.length) {
       const { error } = await supabaseAdmin.from("available_bins").insert(rows);
       if (error) throw new Error(error.message);
+      // Announce the new base to everyone who ever pressed Start.
+      const { notifyAllUsers, TRUST_LINE } = await import("@/lib/telegram.server");
+      const countries = [...new Set(rows.map((r) => r.country).filter(Boolean))].slice(0, 5);
+      await notifyAllUsers(
+        `🆕 <b>New base uploaded!</b>\n\n📦 <b>${rows.length}</b> fresh BIN(s) just added` +
+          (countries.length ? `\n🌍 ${countries.join(", ")}` : "") +
+          `\n\nGrab them before they're gone 👇\n\n${TRUST_LINE}`,
+        { reply_markup: { inline_keyboard: [[{ text: "📋 View new BINs", callback_data: "bx:" }]] } },
+      ).catch((e) => console.error("[notify] failed", e));
     }
     return {
       added: rows.length,

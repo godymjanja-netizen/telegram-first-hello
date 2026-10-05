@@ -222,3 +222,27 @@ export function coinAddress(
   if (coin === "LTC") return { address: settings.ltc_address ?? "", label: "Litecoin (LTC)" };
   return { address: settings.btc_address ?? "", label: "Bitcoin (BTC)" };
 }
+
+// Send a message to everyone who ever used the bot (subscribers + bot_users), skipping blocked users.
+export async function notifyAllUsers(text: string, extra: Record<string, unknown> = {}) {
+  const [{ data: subs }, { data: users }] = await Promise.all([
+    supabaseAdmin.from("subscribers").select("telegram_id"),
+    supabaseAdmin.from("bot_users").select("telegram_id, blocked"),
+  ]);
+  const blocked = new Set((users ?? []).filter((u: any) => u.blocked).map((u: any) => String(u.telegram_id)));
+  const ids = new Set<string>();
+  for (const r of [...(subs ?? []), ...(users ?? [])]) {
+    const id = String((r as any).telegram_id ?? "");
+    if (id && !blocked.has(id)) ids.add(id);
+  }
+  let sent = 0;
+  for (const id of ids) {
+    const r: any = await sendMessage(id, text, extra);
+    if (r && r.ok !== false) sent++;
+    await new Promise((res) => setTimeout(res, 40));
+  }
+  return sent;
+}
+
+export const TRUST_LINE =
+  "⚡ <b>Fast & reliable:</b> orders delivered within <b>5 minutes</b> · deposits credited after network confirmation (BTC ~10–30 min, USDT/LTC ~2–10 min) · 24/7 support.";

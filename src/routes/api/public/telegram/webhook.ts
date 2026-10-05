@@ -14,6 +14,7 @@ import {
   listActivePaymentMethods,
   DEFAULT_BIN_PRICE_USD,
   type Coin,
+  TRUST_LINE,
 } from "@/lib/telegram.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
@@ -133,7 +134,7 @@ async function handleMessage(msg: any) {
     const settings = await getSettings();
     await sendMessage(
       chatId,
-      `${settings.welcome_message}\n\nHi ${escapeHtml(from.first_name ?? "there")}! Choose an option:`,
+      `${settings.welcome_message}\n\nHi ${escapeHtml(from.first_name ?? "there")}!\n\n${TRUST_LINE}\n\nChoose an option:`,
       { reply_markup: mainMenuKeyboard(settings) },
     );
     return;
@@ -297,7 +298,7 @@ async function handleCallback(cb: any) {
         return editMessage(
           chatId,
           messageId,
-          "₿ <b>Deposit Crypto</b>\n\nChoose the payment method you want to use:",
+          "₿ <b>Deposit Crypto</b>\n\n⏱ Credited right after network confirmation: BTC ~10–30 min, USDT/LTC ~2–10 min.\n\nChoose the payment method you want to use:",
           { reply_markup: coinDepositKeyboard(await listActivePaymentMethods()) },
         );
       case "contact":
@@ -384,7 +385,7 @@ async function showMain(chatId: number, messageId: number, from: any) {
   await editMessage(
     chatId,
     messageId,
-    `${settings.welcome_message}\n\nHi ${escapeHtml(from.first_name ?? "there")}! Choose an option:`,
+    `${settings.welcome_message}\n\nHi ${escapeHtml(from.first_name ?? "there")}!\n\n${TRUST_LINE}\n\nChoose an option:`,
     { reply_markup: mainMenuKeyboard(settings) },
   );
 }
@@ -775,7 +776,7 @@ async function chargeAndCreateOrders(
   await editMessage(
     chatId,
     messageId,
-    `✅ <b>Order placed!</b>\n\n${summary}\n\n<b>Total: ${fmtUsd(total)}</b>\nNew balance: ${fmtUsd(newBalance)}\n\n${countdownLine(deadline)}`,
+    `✅ <b>Order placed!</b>\n\n${summary}\n\n<b>Total: ${fmtUsd(total)}</b>\nNew balance: ${fmtUsd(newBalance)}\n\n${countdownLine(deadline)}\n\n⚡ Most orders arrive well before the timer ends.`,
     { reply_markup: countdownKeyboard(firstOrderId) },
   );
 
