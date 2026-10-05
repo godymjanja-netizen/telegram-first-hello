@@ -348,7 +348,9 @@ async function handleCallback(cb: any) {
       { scheme: ab.brand, type: ab.card_type, brand: ab.level, bank: ab.bank, country: ab.country },
       Number(ab.price_usd),
     );
-    return showProductDetail(chatId, messageId, productId);
+    await setBotUserState(botUser.id, botUser.state ?? "idle", { last_bin: arg });
+    botUser.last_bin = arg;
+    return showProductDetail(chatId, messageId, productId, botUser);
   }
 
   if (ns === "cd" && arg) {
@@ -366,7 +368,7 @@ async function handleCallback(cb: any) {
   }
 
   if (ns === "cat") return showProducts(chatId, messageId, arg);
-  if (ns === "prod") return showProductDetail(chatId, messageId, arg);
+  if (ns === "prod") return showProductDetail(chatId, messageId, arg, botUser);
   if (ns === "buy") return handleBuyNow(botUser, chatId, messageId, arg);
 
   if (ns === "cart") {
@@ -445,7 +447,47 @@ async function showProducts(chatId: number, messageId: number, categoryId: strin
   );
 }
 
-async function showProductDetail(chatId: number, messageId: number, productId: string) {
+// A product is tied to one exact BIN only when the bot created it for that BIN.
+function isBinProduct(p: { name?: string | null; bin?: string | null }) {
+  return !!p.bin && /^BIN \d{6}/.test(p.name ?? "");
+}
+
+// Random, varied selection of in-stock BINs (different banks/brands).
+async function diverseBins(limit = 5, exclude?: string | null) {
+  const { data } = await supabaseAdmin
+    .from("available_bins")
+    .select("bin, brand, card_type, level, bank, country")
+    .eq("active", true)
+    .limit(500);
+  const pool = (data ?? []).filter((b: any) => b.bin !== exclude);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const seen = new Set<string>();
+  const out: any[] = [];
+  for (const b of pool) {
+    const key = `${b.bank ?? ""}|${b.brand ?? ""}|${b.country ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(b);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+function binShortLine(b: any) {
+  const meta = [b.brand, b.card_type, b.level].filter(Boolean).join(" ");
+  const geo = [flag(b.country), b.bank].filter(Boolean).join(" ");
+  return `💳 <code>${escapeHtml(b.bin)}</code>${meta ? " · " + escapeHtml(meta) : ""}${geo ? " · " + escapeHtml(geo) : ""}`;
+}
+
+async function showProductDetail(
+  chatId: number,
+  messageId: number,
+  productId: string,
+  botUser?: any,
+) {
   const { data: p } = await supabaseAdmin
     .from("products")
     .select("id, name, description, price_usd, category_id, bin")
@@ -456,14 +498,27 @@ async function showProductDetail(chatId: number, messageId: number, productId: s
       reply_markup: backKeyboard(),
     });
   }
-  const binLine = p.bin ? `\nBIN: <code>${escapeHtml(p.bin)}</code>` : "";
+  let binBlock = "";
+  if (isBinProduct(p)) {
+    binBlock = `\n🎯 BIN: <code>${escapeHtml(p.bin!)}</code>`;
+  } else {
+    const mine = botUser?.last_bin as string | undefined;
+    if (mine) binBlock = `\n🎯 Your BIN: <code>${escapeHtml(mine)}</code>`;
+    const others = await diverseBins(5, mine);
+    if (others.length)
+      binBlock += `\n\n🔥 <b>Also in stock:</b>\n${others.map(binShortLine).join("\n")}`;
+  }
   await editMessage(
     chatId,
     messageId,
-    `<b>${escapeHtml(p.name)}</b>${binLine}\n${escapeHtml(p.description ?? "")}\n\nPrice: <b>${fmtUsd(p.price_usd)}</b>`,
+    `<b>${escapeHtml(p.name)}</b>${p.description ? "\n" + escapeHtml(p.description) : ""}${binBlock}\n\nPrice: <b>${fmtUsd(p.price_usd)}</b>` +
+      (isBinProduct(p) ? "" : `\n<i>Want a specific BIN? Tap 🔍 Choose BIN first.</i>`),
     {
       reply_markup: {
         inline_keyboard: [
+          ...(isBinProduct(p)
+            ? []
+            : [[{ text: "🔍 Choose BIN", callback_data: "menu:search" }]]),
           [
             { text: `💳 Buy Now — ${fmtUsd(p.price_usd)}`, callback_data: `buy:${p.id}` },
             { text: "🛒 Add to Cart", callback_data: `cart:add:${p.id}` },
@@ -487,7 +542,7 @@ async function handleBuyNow(
 ) {
   const { data: p } = await supabaseAdmin
     .from("products")
-    .select("id, name, price_usd, active")
+    .select("id, name, price_usd, active, bin")
     .eq("id", productId)
     .maybeSingle();
   if (!p || !p.active) {
@@ -496,7 +551,13 @@ async function handleBuyNow(
     });
   }
   return chargeAndCreateOrders(botUser, chatId, messageId, [
-    { id: p.id, name: p.name, price_usd: Number(p.price_usd), quantity: 1 },
+    {
+      id: p.id,
+      name: p.name,
+      price_usd: Number(p.price_usd),
+      quantity: 1,
+      bin: orderBin(p, botUser),
+    },
   ]);
 }
 
@@ -612,7 +673,7 @@ async function showCart(
 async function handleCheckout(botUser: any, chatId: number, messageId: number) {
   const { data } = await supabaseAdmin
     .from("cart_items")
-    .select("product_id, quantity, products(id, name, price_usd, active)")
+    .select("product_id, quantity, products(id, name, price_usd, active, bin)")
     .eq("user_id", botUser.id);
   const items = (data ?? []).filter((r: any) => r.products?.active);
   if (items.length === 0) {
@@ -626,6 +687,7 @@ async function handleCheckout(botUser: any, chatId: number, messageId: number) {
     name: r.products.name,
     price_usd: Number(r.products.price_usd),
     quantity: r.quantity,
+    bin: orderBin(r.products, botUser),
   }));
 
   const ok = await chargeAndCreateOrders(botUser, chatId, messageId, expanded);
@@ -634,11 +696,17 @@ async function handleCheckout(botUser: any, chatId: number, messageId: number) {
   }
 }
 
+// Exact-BIN products keep their BIN; generic products use the customer's searched BIN.
+function orderBin(p: any, botUser: any): string | null {
+  if (isBinProduct(p)) return p.bin;
+  return botUser?.last_bin ?? null;
+}
+
 async function chargeAndCreateOrders(
   botUser: any,
   chatId: number,
   messageId: number,
-  items: { id: string; name: string; price_usd: number; quantity: number }[],
+  items: { id: string; name: string; price_usd: number; quantity: number; bin?: string | null }[],
 ) {
   const total =
     Math.round(items.reduce((s, i) => s + i.price_usd * i.quantity, 0) * 100) / 100;
@@ -675,12 +743,13 @@ async function chargeAndCreateOrders(
         product_id: it.id,
         price_usd: it.price_usd,
         status: "pending",
+        bin: it.bin ?? null,
       });
     }
   }
   const { data: created, error: ordErr } = await supabaseAdmin
     .from("orders")
-    .insert(rows)
+    .insert(rows as any)
     .select("id");
   if (ordErr) {
     await supabaseAdmin
@@ -694,7 +763,10 @@ async function chargeAndCreateOrders(
   }
 
   const summary = items
-    .map((i) => `• ${escapeHtml(i.name)} × ${i.quantity} — ${fmtUsd(i.price_usd * i.quantity)}`)
+    .map(
+      (i) =>
+        `• ${escapeHtml(i.name)}${i.bin ? ` (BIN <code>${escapeHtml(i.bin)}</code>)` : ""} × ${i.quantity} — ${fmtUsd(i.price_usd * i.quantity)}`,
+    )
     .join("\n");
 
   const firstOrderId = created?.[0]?.id as string | undefined;
@@ -1016,6 +1088,7 @@ async function getOrCreateBinProduct(bin: string, info: any, price?: number) {
     .from("products")
     .select("id, name, price_usd, active")
     .eq("bin", bin)
+    .like("name", "BIN %")
     .limit(1)
     .maybeSingle();
   if (existing) {
@@ -1094,7 +1167,8 @@ async function handleBinSearch(botUser: any, chatId: number, text: string) {
     );
     return;
   }
-  await setBotUserState(botUser.id, "idle");
+  await setBotUserState(botUser.id, "idle", { last_bin: bin });
+  botUser.last_bin = bin;
 
   await sendMessage(chatId, `🔎 Checking BIN <code>${bin}</code>…`);
 
