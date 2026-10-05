@@ -366,7 +366,7 @@ async function handleCallback(cb: any) {
   }
 
   if (ns === "cat") return showProducts(chatId, messageId, arg);
-  if (ns === "prod") return showProductDetail(chatId, messageId, arg);
+  if (ns === "prod") return showProductDetail(chatId, messageId, arg, botUser);
   if (ns === "buy") return handleBuyNow(botUser, chatId, messageId, arg);
 
   if (ns === "cart") {
@@ -445,7 +445,47 @@ async function showProducts(chatId: number, messageId: number, categoryId: strin
   );
 }
 
-async function showProductDetail(chatId: number, messageId: number, productId: string) {
+// A product is tied to one exact BIN only when the bot created it for that BIN.
+function isBinProduct(p: { name?: string | null; bin?: string | null }) {
+  return !!p.bin && /^BIN \d{6}/.test(p.name ?? "");
+}
+
+// Random, varied selection of in-stock BINs (different banks/brands).
+async function diverseBins(limit = 5, exclude?: string | null) {
+  const { data } = await supabaseAdmin
+    .from("available_bins")
+    .select("bin, brand, card_type, level, bank, country")
+    .eq("active", true)
+    .limit(500);
+  const pool = (data ?? []).filter((b: any) => b.bin !== exclude);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const seen = new Set<string>();
+  const out: any[] = [];
+  for (const b of pool) {
+    const key = `${b.bank ?? ""}|${b.brand ?? ""}|${b.country ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(b);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+function binShortLine(b: any) {
+  const meta = [b.brand, b.card_type, b.level].filter(Boolean).join(" ");
+  const geo = [flag(b.country), b.bank].filter(Boolean).join(" ");
+  return `💳 <code>${escapeHtml(b.bin)}</code>${meta ? " · " + escapeHtml(meta) : ""}${geo ? " · " + escapeHtml(geo) : ""}`;
+}
+
+async function showProductDetail(
+  chatId: number,
+  messageId: number,
+  productId: string,
+  botUser?: any,
+) {
   const { data: p } = await supabaseAdmin
     .from("products")
     .select("id, name, description, price_usd, category_id, bin")
@@ -456,14 +496,27 @@ async function showProductDetail(chatId: number, messageId: number, productId: s
       reply_markup: backKeyboard(),
     });
   }
-  const binLine = p.bin ? `\nBIN: <code>${escapeHtml(p.bin)}</code>` : "";
+  let binBlock = "";
+  if (isBinProduct(p)) {
+    binBlock = `\n🎯 BIN: <code>${escapeHtml(p.bin!)}</code>`;
+  } else {
+    const mine = botUser?.last_bin as string | undefined;
+    if (mine) binBlock = `\n🎯 Your BIN: <code>${escapeHtml(mine)}</code>`;
+    const others = await diverseBins(5, mine);
+    if (others.length)
+      binBlock += `\n\n🔥 <b>Also in stock:</b>\n${others.map(binShortLine).join("\n")}`;
+  }
   await editMessage(
     chatId,
     messageId,
-    `<b>${escapeHtml(p.name)}</b>${binLine}\n${escapeHtml(p.description ?? "")}\n\nPrice: <b>${fmtUsd(p.price_usd)}</b>`,
+    `<b>${escapeHtml(p.name)}</b>${p.description ? "\n" + escapeHtml(p.description) : ""}${binBlock}\n\nPrice: <b>${fmtUsd(p.price_usd)}</b>` +
+      (isBinProduct(p) ? "" : `\n<i>Want a specific BIN? Tap 🔍 Choose BIN first.</i>`),
     {
       reply_markup: {
         inline_keyboard: [
+          ...(isBinProduct(p)
+            ? []
+            : [[{ text: "🔍 Choose BIN", callback_data: "menu:search" }]]),
           [
             { text: `💳 Buy Now — ${fmtUsd(p.price_usd)}`, callback_data: `buy:${p.id}` },
             { text: "🛒 Add to Cart", callback_data: `cart:add:${p.id}` },
