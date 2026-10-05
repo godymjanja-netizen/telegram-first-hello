@@ -133,7 +133,7 @@ async function handleMessage(msg: any) {
     const settings = await getSettings();
     await sendMessage(
       chatId,
-      `${settings.welcome_message}\n\nHi ${escapeHtml(from.first_name ?? "there")}! Choose an option:`,
+      `${settings.welcome_message}\n\nHi ${escapeHtml(from.first_name ?? "there")}!\n\n${TRUST_LINE}\n\nChoose an option:`,
       { reply_markup: mainMenuKeyboard(settings) },
     );
     return;
@@ -384,7 +384,7 @@ async function showMain(chatId: number, messageId: number, from: any) {
   await editMessage(
     chatId,
     messageId,
-    `${settings.welcome_message}\n\nHi ${escapeHtml(from.first_name ?? "there")}! Choose an option:`,
+    `${settings.welcome_message}\n\nHi ${escapeHtml(from.first_name ?? "there")}!\n\n${TRUST_LINE}\n\nChoose an option:`,
     { reply_markup: mainMenuKeyboard(settings) },
   );
 }
@@ -775,7 +775,7 @@ async function chargeAndCreateOrders(
   await editMessage(
     chatId,
     messageId,
-    `✅ <b>Order placed!</b>\n\n${summary}\n\n<b>Total: ${fmtUsd(total)}</b>\nNew balance: ${fmtUsd(newBalance)}\n\n${countdownLine(deadline)}`,
+    `✅ <b>Order placed!</b>\n\n${summary}\n\n<b>Total: ${fmtUsd(total)}</b>\nNew balance: ${fmtUsd(newBalance)}\n\n${countdownLine(deadline)}\n\n⚡ Most orders arrive well before the timer ends.`,
     { reply_markup: countdownKeyboard(firstOrderId) },
   );
 
