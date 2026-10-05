@@ -114,6 +114,7 @@ export type Database = {
           created_at: string
           first_name: string | null
           id: string
+          last_bin: string | null
           pending_coin: string | null
           state: Database["public"]["Enums"]["bot_user_state"]
           telegram_id: number
@@ -126,6 +127,7 @@ export type Database = {
           created_at?: string
           first_name?: string | null
           id?: string
+          last_bin?: string | null
           pending_coin?: string | null
           state?: Database["public"]["Enums"]["bot_user_state"]
           telegram_id: number
@@ -138,6 +140,7 @@ export type Database = {
           created_at?: string
           first_name?: string | null
           id?: string
+          last_bin?: string | null
           pending_coin?: string | null
           state?: Database["public"]["Enums"]["bot_user_state"]
           telegram_id?: number
@@ -337,6 +340,7 @@ export type Database = {
       }
       orders: {
         Row: {
+          bin: string | null
           created_at: string
           delivered_code: string | null
           fulfilled_at: string | null
@@ -347,6 +351,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          bin?: string | null
           created_at?: string
           delivered_code?: string | null
           fulfilled_at?: string | null
@@ -357,6 +362,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          bin?: string | null
           created_at?: string
           delivered_code?: string | null
           fulfilled_at?: string | null
