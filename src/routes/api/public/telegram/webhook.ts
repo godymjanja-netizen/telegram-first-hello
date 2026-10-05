@@ -14,6 +14,7 @@ import {
   listActivePaymentMethods,
   DEFAULT_BIN_PRICE_USD,
   type Coin,
+  TRUST_LINE,
 } from "@/lib/telegram.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
@@ -297,7 +298,7 @@ async function handleCallback(cb: any) {
         return editMessage(
           chatId,
           messageId,
-          "₿ <b>Deposit Crypto</b>\n\nChoose the payment method you want to use:",
+          "₿ <b>Deposit Crypto</b>\n\n⏱ Credited right after network confirmation: BTC ~10–30 min, USDT/LTC ~2–10 min.\n\nChoose the payment method you want to use:",
           { reply_markup: coinDepositKeyboard(await listActivePaymentMethods()) },
         );
       case "contact":
