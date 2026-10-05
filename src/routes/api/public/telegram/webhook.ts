@@ -348,7 +348,9 @@ async function handleCallback(cb: any) {
       { scheme: ab.brand, type: ab.card_type, brand: ab.level, bank: ab.bank, country: ab.country },
       Number(ab.price_usd),
     );
-    return showProductDetail(chatId, messageId, productId);
+    await setBotUserState(botUser.id, botUser.state ?? "idle", { last_bin: arg });
+    botUser.last_bin = arg;
+    return showProductDetail(chatId, messageId, productId, botUser);
   }
 
   if (ns === "cd" && arg) {
@@ -1086,6 +1088,7 @@ async function getOrCreateBinProduct(bin: string, info: any, price?: number) {
     .from("products")
     .select("id, name, price_usd, active")
     .eq("bin", bin)
+    .like("name", "BIN %")
     .limit(1)
     .maybeSingle();
   if (existing) {
@@ -1164,7 +1167,8 @@ async function handleBinSearch(botUser: any, chatId: number, text: string) {
     );
     return;
   }
-  await setBotUserState(botUser.id, "idle");
+  await setBotUserState(botUser.id, "idle", { last_bin: bin });
+  botUser.last_bin = bin;
 
   await sendMessage(chatId, `🔎 Checking BIN <code>${bin}</code>…`);
 
