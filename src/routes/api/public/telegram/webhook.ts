@@ -540,7 +540,7 @@ async function handleBuyNow(
 ) {
   const { data: p } = await supabaseAdmin
     .from("products")
-    .select("id, name, price_usd, active")
+    .select("id, name, price_usd, active, bin")
     .eq("id", productId)
     .maybeSingle();
   if (!p || !p.active) {
@@ -549,7 +549,13 @@ async function handleBuyNow(
     });
   }
   return chargeAndCreateOrders(botUser, chatId, messageId, [
-    { id: p.id, name: p.name, price_usd: Number(p.price_usd), quantity: 1 },
+    {
+      id: p.id,
+      name: p.name,
+      price_usd: Number(p.price_usd),
+      quantity: 1,
+      bin: orderBin(p, botUser),
+    },
   ]);
 }
 
@@ -665,7 +671,7 @@ async function showCart(
 async function handleCheckout(botUser: any, chatId: number, messageId: number) {
   const { data } = await supabaseAdmin
     .from("cart_items")
-    .select("product_id, quantity, products(id, name, price_usd, active)")
+    .select("product_id, quantity, products(id, name, price_usd, active, bin)")
     .eq("user_id", botUser.id);
   const items = (data ?? []).filter((r: any) => r.products?.active);
   if (items.length === 0) {
@@ -679,6 +685,7 @@ async function handleCheckout(botUser: any, chatId: number, messageId: number) {
     name: r.products.name,
     price_usd: Number(r.products.price_usd),
     quantity: r.quantity,
+    bin: orderBin(r.products, botUser),
   }));
 
   const ok = await chargeAndCreateOrders(botUser, chatId, messageId, expanded);
@@ -687,11 +694,17 @@ async function handleCheckout(botUser: any, chatId: number, messageId: number) {
   }
 }
 
+// Exact-BIN products keep their BIN; generic products use the customer's searched BIN.
+function orderBin(p: any, botUser: any): string | null {
+  if (isBinProduct(p)) return p.bin;
+  return botUser?.last_bin ?? null;
+}
+
 async function chargeAndCreateOrders(
   botUser: any,
   chatId: number,
   messageId: number,
-  items: { id: string; name: string; price_usd: number; quantity: number }[],
+  items: { id: string; name: string; price_usd: number; quantity: number; bin?: string | null }[],
 ) {
   const total =
     Math.round(items.reduce((s, i) => s + i.price_usd * i.quantity, 0) * 100) / 100;
@@ -728,12 +741,13 @@ async function chargeAndCreateOrders(
         product_id: it.id,
         price_usd: it.price_usd,
         status: "pending",
+        bin: it.bin ?? null,
       });
     }
   }
   const { data: created, error: ordErr } = await supabaseAdmin
     .from("orders")
-    .insert(rows)
+    .insert(rows as any)
     .select("id");
   if (ordErr) {
     await supabaseAdmin
@@ -747,7 +761,10 @@ async function chargeAndCreateOrders(
   }
 
   const summary = items
-    .map((i) => `• ${escapeHtml(i.name)} × ${i.quantity} — ${fmtUsd(i.price_usd * i.quantity)}`)
+    .map(
+      (i) =>
+        `• ${escapeHtml(i.name)}${i.bin ? ` (BIN <code>${escapeHtml(i.bin)}</code>)` : ""} × ${i.quantity} — ${fmtUsd(i.price_usd * i.quantity)}`,
+    )
     .join("\n");
 
   const firstOrderId = created?.[0]?.id as string | undefined;
