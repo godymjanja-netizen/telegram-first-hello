@@ -1384,7 +1384,10 @@ async function showBinBrowser(
     const details = [b.brand, b.country].filter(Boolean)
       .map((value: string) => escapeHtml(value.length > 22 ? `${value.slice(0, 21)}…` : value))
       .join(" · ");
-    return `💳 <code>${escapeHtml(b.bin)}</code> · ${details || "Available"}`;
+    const info = [b.card_type, b.level, b.bank].filter(Boolean)
+      .map((value: string) => escapeHtml(value.length > 28 ? `${value.slice(0, 27)}…` : value)).join(" · ");
+    return `💳 <code>${escapeHtml(b.bin)}</code> · ${details || "Details unavailable"}` +
+      (info ? `\n<i>${info}</i>` : "");
   });
 
   const navRow: any[] = [];
