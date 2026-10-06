@@ -810,48 +810,6 @@ export const deleteAvailableBin = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-export const checkPastedBins = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((v: unknown) => z.object({ text: z.string().max(20000) }).parse(v))
-  .handler(async ({ context, data }) => {
-    await assertAdmin(context);
-    const { lookupBinMeta, parseBins } = await import("@/lib/bin-lookup.server");
-    const bins = parseBins(data.text);
-    if (bins.length > 200) throw new Error("Paste at most 200 BINs at a time.");
-    const rows = [];
-    for (let i = 0; i < bins.length; i += 10) {
-      rows.push(...await Promise.all(bins.slice(i, i + 10).map(async (bin) => {
-        const m = await lookupBinMeta(bin);
-        return { bin, brand: m?.scheme?.toUpperCase() || null, country: m?.country || null,
-          bank: m?.bank || null, card_type: m?.type || null, level: m?.level || null };
-      })));
-    }
-    return rows;
-  });
-
-export const notifyBinUpload = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((v: unknown) => z.object({ ids: z.array(z.string().uuid()).min(1).max(200) }).parse(v))
-  .handler(async ({ context, data }) => {
-    await assertAdmin(context);
-    const { data: bins, error } = await context.supabase.from("available_bins")
-      .select("id").in("id", [...new Set(data.ids)]).eq("active", true);
-    if (error) throw new Error(error.message);
-    if (!bins?.length) throw new Error("No active imported BINs to announce.");
-    const { notifyAllUsers, sendMessage, getSettings } = await import("@/lib/telegram.server");
-    const settings = await getSettings();
-    const announcement = `🆕 <b>New base uploaded</b>\n📦 <b>${bins.length}</b> BINs added`;
-    const [users, channel] = await Promise.allSettled([
-      notifyAllUsers(announcement, { reply_markup: { inline_keyboard: [[{ text: "📋 Available BINs", callback_data: "bx:" }]] } }),
-      settings.broadcast_channel_id ? sendMessage(settings.broadcast_channel_id, announcement) : Promise.resolve(null),
-    ]);
-    return { sent: users.status === "fulfilled" ? users.value : 0,
-      channelSent: channel.status === "fulfilled" && channel.value?.ok === true,
-      channelConfigured: !!settings.broadcast_channel_id,
-      failed: users.status === "rejected" || channel.status === "rejected" ||
-        (channel.status === "fulfilled" && channel.value?.ok === false) };
-  });
-
 export const bulkImportBins = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((v: unknown) =>
@@ -869,15 +827,13 @@ export const bulkImportBins = createServerFn({ method: "POST" })
     );
     const { lookupBinMeta, parseBins } = await import("@/lib/bin-lookup.server");
 
-    const bins = parseBins(data.text);
-    if (bins.length > 200) throw new Error("Paste at most 200 BINs at a time.");
+    const bins = parseBins(data.text).slice(0, 200);
     if (bins.length === 0) throw new Error("No 6-digit BINs found in the text");
 
-    const { data: existingRows, error: existingError } = await supabaseAdmin
+    const { data: existingRows } = await supabaseAdmin
       .from("available_bins")
       .select("bin")
       .in("bin", bins);
-    if (existingError) throw new Error(existingError.message);
     const existing = new Set((existingRows ?? []).map((r: any) => r.bin));
     const fresh = bins.filter((b) => !existing.has(b));
 
@@ -901,20 +857,35 @@ export const bulkImportBins = createServerFn({ method: "POST" })
     }
 
     if (rows.length) {
-      const { data: inserted, error } = await supabaseAdmin.from("available_bins").insert(rows).select("id");
+      const { error } = await supabaseAdmin.from("available_bins").insert(rows);
       if (error) throw new Error(error.message);
+      // Announce the new base to everyone who ever pressed Start.
+      const { notifyAllUsers, sendMessage, getSettings } = await import("@/lib/telegram.server");
+      const announcement = `🆕 <b>New base uploaded</b>\n📦 <b>${rows.length}</b> BINs added`;
+      const settings = await getSettings();
+      const [usersResult, channelResult] = await Promise.allSettled([
+        notifyAllUsers(announcement, {
+          reply_markup: { inline_keyboard: [[{ text: "📋 Available BINs", callback_data: "bx:" }]] },
+        }),
+        settings.broadcast_channel_id
+          ? sendMessage(settings.broadcast_channel_id, announcement)
+          : Promise.resolve(null),
+      ]);
+      const notificationFailed = usersResult.status === "rejected" ||
+        channelResult.status === "rejected" ||
+        (channelResult.status === "fulfilled" && channelResult.value?.ok === false);
+      if (notificationFailed) console.error("[notify] New base notification incomplete");
       return {
         added: rows.length,
         skipped: bins.length - rows.length,
         enriched: rows.filter((r) => r.bank || r.brand).length,
-        ids: (inserted ?? []).map((row) => row.id),
+        notificationFailed,
       };
     }
     return {
       added: rows.length,
       skipped: bins.length - rows.length,
       enriched: rows.filter((r) => r.bank || r.brand).length,
-      ids: [] as string[],
     };
   });
 
