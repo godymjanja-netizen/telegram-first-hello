@@ -238,7 +238,7 @@ export async function notifyAllUsers(text: string, extra: Record<string, unknown
   let sent = 0;
   for (const id of ids) {
     const r: any = await sendMessage(id, text, extra);
-    if (r && r.ok !== false) sent++;
+    if (r?.ok === true) sent++;
     await new Promise((res) => setTimeout(res, 40));
   }
   return sent;
