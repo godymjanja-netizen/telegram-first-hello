@@ -197,6 +197,7 @@ export async function getSettings() {
       usdt_network: "TRC20",
       ltc_address: "",
       admin_chat_id: "",
+      broadcast_channel_id: "",
       welcome_message: "Welcome! Use the menu below.",
       browse_label: "Browse Gift Cards",
     }

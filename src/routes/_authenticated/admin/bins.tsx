@@ -15,6 +15,14 @@ import {
 } from "@/lib/admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/bins")({
+  head: () => ({ meta: [
+    { title: "Available BINs | Gift Card Bot" },
+    { name: "description", content: "Manage available BINs and new-base uploads." },
+    { property: "og:title", content: "Available BINs | Gift Card Bot" },
+    { property: "og:description", content: "Manage available BINs and new-base uploads." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
   component: BinsPage,
 });
 
@@ -45,6 +53,7 @@ function BinsPage() {
       toast.success(
         `Added ${r.added} BIN(s)${r.skipped ? `, skipped ${r.skipped} duplicate(s)` : ""}`,
       );
+      if (r.notificationFailed) toast.warning("BINs saved, but some upload alerts could not be delivered. Check the bot’s channel permissions.");
     },
     onError: (e: any) => toast.error(e?.message ?? "Failed"),
   });
@@ -83,11 +92,6 @@ function BinsPage() {
   return (
     <div>
       <h1 className="text-2xl font-semibold">Available BINs</h1>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Paste BINs — one per line, comma or space separated. Bank, scheme, type,
-        level and country are looked up automatically. Only active BINs are
-        listed in the bot.
-      </p>
 
       <div className="mt-4 flex flex-wrap gap-3 text-sm">
         <span className="rounded-md border bg-card px-3 py-1.5">
@@ -104,7 +108,7 @@ function BinsPage() {
       <div className="mt-6 rounded-lg border bg-card p-4">
         <Label>Paste BINs</Label>
         <Textarea
-          rows={8}
+          rows={4}
           className="mt-2 font-mono text-sm"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -148,13 +152,12 @@ function BinsPage() {
         </span>
       </div>
 
-      <div className="mt-3 overflow-hidden rounded-lg border bg-card">
+      <div className="mt-3 overflow-x-auto rounded-lg border bg-card">
         <table className="w-full text-sm">
           <thead className="bg-muted/50 text-left">
             <tr>
               <th className="px-4 py-2 font-medium">BIN</th>
-              <th className="px-4 py-2 font-medium">Brand / Type / Level</th>
-              <th className="px-4 py-2 font-medium">Bank</th>
+              <th className="px-4 py-2 font-medium">Brand</th>
               <th className="px-4 py-2 font-medium">Country</th>
               <th className="px-4 py-2 font-medium">Price</th>
               <th className="px-4 py-2 font-medium">Status</th>
@@ -165,7 +168,7 @@ function BinsPage() {
             {rows.length === 0 && (
               <tr>
                 <td
-                  colSpan={7}
+                  colSpan={6}
                   className="px-4 py-6 text-center text-muted-foreground"
                 >
                   {total === 0 ? "No BINs listed yet." : "No matches."}
@@ -176,10 +179,8 @@ function BinsPage() {
               <tr key={b.id} className="border-t">
                 <td className="px-4 py-2 font-mono text-xs">{b.bin}</td>
                 <td className="px-4 py-2">
-                  {[b.brand, b.card_type, b.level].filter(Boolean).join(" · ") ||
-                    "—"}
+                  {b.brand || "—"}
                 </td>
-                <td className="px-4 py-2">{b.bank || "—"}</td>
                 <td className="px-4 py-2">{b.country || "—"}</td>
                 <td className="px-4 py-2">${Number(b.price_usd).toFixed(2)}</td>
                 <td className="px-4 py-2">
