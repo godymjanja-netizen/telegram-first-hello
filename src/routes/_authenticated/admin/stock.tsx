@@ -21,6 +21,14 @@ import {
 } from "@/lib/admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/stock")({
+  head: () => ({ meta: [
+    { title: "Stock | Gift Card Bot" },
+    { name: "description", content: "Manage stock for your Telegram gift-card bot." },
+    { property: "og:title", content: "Stock | Gift Card Bot" },
+    { property: "og:description", content: "Manage stock for your Telegram gift-card bot." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
   component: StockPage,
 });
 

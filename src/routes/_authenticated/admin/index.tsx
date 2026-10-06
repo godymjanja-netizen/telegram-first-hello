@@ -4,6 +4,14 @@ import { useQuery } from "@tanstack/react-query";
 import { getAdminOverview } from "@/lib/admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/")({
+  head: () => ({ meta: [
+    { title: "Overview | Gift Card Bot" },
+    { name: "description", content: "Manage overview for your Telegram gift-card bot." },
+    { property: "og:title", content: "Overview | Gift Card Bot" },
+    { property: "og:description", content: "Manage overview for your Telegram gift-card bot." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
   component: OverviewPage,
 });
 

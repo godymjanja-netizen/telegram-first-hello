@@ -23,6 +23,14 @@ import {
 } from "@/lib/admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/products")({
+  head: () => ({ meta: [
+    { title: "Products | Gift Card Bot" },
+    { name: "description", content: "Manage products for your Telegram gift-card bot." },
+    { property: "og:title", content: "Products | Gift Card Bot" },
+    { property: "og:description", content: "Manage products for your Telegram gift-card bot." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
   component: ProductsPage,
 });
 

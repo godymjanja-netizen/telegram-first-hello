@@ -8,6 +8,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { listContactMessages, replyToContact } from "@/lib/admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/contacts")({
+  head: () => ({ meta: [
+    { title: "Support Messages | Gift Card Bot" },
+    { name: "description", content: "Manage support messages for your Telegram gift-card bot." },
+    { property: "og:title", content: "Support Messages | Gift Card Bot" },
+    { property: "og:description", content: "Manage support messages for your Telegram gift-card bot." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
   component: ContactsPage,
 });
 
