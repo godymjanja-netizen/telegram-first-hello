@@ -1,4 +1,4 @@
 # Tasks
-- [ ] Compact Telegram and admin BIN lists.
-- [ ] Send minimal new-base alerts to subscribers and the broadcast channel.
-- [ ] Register channel additions securely and verify notification logic.
+- [x] Compact Telegram and admin BIN lists.
+- [x] Send minimal new-base alerts to subscribers and the broadcast channel.
+- [x] Register channel additions securely and verify notification logic.
