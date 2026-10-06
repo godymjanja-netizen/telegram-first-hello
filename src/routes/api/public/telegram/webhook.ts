@@ -522,7 +522,7 @@ async function showProductDetail(
     chatId,
     messageId,
     `<b>${escapeHtml(p.name)}</b>${p.description ? "\n" + escapeHtml(p.description) : ""}${binBlock}\n\nPrice: <b>${fmtUsd(p.price_usd)}</b>` +
-      (isBinProduct(p) ? "" : `\n<i>Want a specific BIN? Tap 🔍 Choose BIN first.</i>`),
+      (isBinProduct(p) ? "" : `\n<i>Prefer a specific BIN? Tap 🔍 Choose BIN.</i>`),
     {
       reply_markup: {
         inline_keyboard: [
