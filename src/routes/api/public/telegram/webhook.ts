@@ -504,10 +504,19 @@ async function showProductDetail(
     binBlock = `\n🎯 BIN: <code>${escapeHtml(p.bin!)}</code>`;
   } else {
     const mine = botUser?.last_bin as string | undefined;
-    if (mine) binBlock = `\n🎯 Your BIN: <code>${escapeHtml(mine)}</code>`;
-    const others = await diverseBins(5, mine);
-    if (others.length)
-      binBlock += `\n\n🔥 <b>Also in stock:</b>\n${others.map(binShortLine).join("\n")}`;
+    if (mine) {
+      binBlock = `\n🎯 Your BIN: <code>${escapeHtml(mine)}</code>`;
+    } else {
+      // No BIN chosen: assign one random in-stock BIN instead of listing options.
+      const [rnd] = await diverseBins(1, null);
+      if (rnd) {
+        binBlock = `\n🎲 BIN: ${binShortLine(rnd)}`;
+        if (botUser) {
+          await setBotUserState(botUser.id, botUser.state ?? "idle", { last_bin: rnd.bin });
+          botUser.last_bin = rnd.bin;
+        }
+      }
+    }
   }
   await editMessage(
     chatId,
