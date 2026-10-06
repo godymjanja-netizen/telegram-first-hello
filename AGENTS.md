@@ -11,3 +11,4 @@
 
 - Keep BIN imports silent; a separate admin-authorized notification handler verifies imported BIN IDs and sends channel and subscriber deliveries independently.
 - Register a Telegram channel from membership updates only when the configured owner initiated the change; preserve manual channel settings as a fallback.
+- Share BIN parsing between browser and server and bound metadata lookups with timeouts so preview and import interpret pasted inputs identically.

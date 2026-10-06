@@ -12,6 +12,7 @@ async function binlist(bin: string): Promise<BinMeta | null> {
   try {
     const res = await fetch(`https://lookup.binlist.net/${bin}`, {
       headers: { "Accept-Version": "3" },
+      signal: AbortSignal.timeout(6000),
     });
     if (!res.ok) return null;
     const d: any = await res.json();
@@ -30,7 +31,7 @@ async function binlist(bin: string): Promise<BinMeta | null> {
 
 async function handyapi(bin: string): Promise<BinMeta | null> {
   try {
-    const res = await fetch(`https://data.handyapi.com/bin/${bin}`);
+    const res = await fetch(`https://data.handyapi.com/bin/${bin}`, { signal: AbortSignal.timeout(6000) });
     if (!res.ok) return null;
     const d: any = await res.json();
     if (d.Status !== "SUCCESS") return null;
@@ -60,13 +61,4 @@ export async function lookupBinMeta(bin: string): Promise<BinMeta | null> {
   };
 }
 
-// Extract 6-8 digit BINs from arbitrary pasted text (lines, commas, card numbers).
-export function parseBins(text: string): string[] {
-  const found = text.match(/\d{6,}/g) ?? [];
-  const out: string[] = [];
-  for (const raw of found) {
-    const bin = raw.slice(0, 6);
-    if (!out.includes(bin)) out.push(bin);
-  }
-  return out;
-}
+export { parseBins } from "@/lib/bin-input";
