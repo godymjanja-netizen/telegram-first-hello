@@ -13,6 +13,14 @@ import {
 } from "@/lib/admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/deposits")({
+  head: () => ({ meta: [
+    { title: "Deposits | Gift Card Bot" },
+    { name: "description", content: "Manage deposits for your Telegram gift-card bot." },
+    { property: "og:title", content: "Deposits | Gift Card Bot" },
+    { property: "og:description", content: "Manage deposits for your Telegram gift-card bot." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
   component: DepositsPage,
 });
 

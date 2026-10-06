@@ -8,6 +8,14 @@ import { Input } from "@/components/ui/input";
 import { listOrders, fulfillOrder, cancelOrder } from "@/lib/admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/orders")({
+  head: () => ({ meta: [
+    { title: "Orders | Gift Card Bot" },
+    { name: "description", content: "Manage orders for your Telegram gift-card bot." },
+    { property: "og:title", content: "Orders | Gift Card Bot" },
+    { property: "og:description", content: "Manage orders for your Telegram gift-card bot." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
   component: OrdersPage,
 });
 

@@ -197,6 +197,7 @@ export async function getSettings() {
       usdt_network: "TRC20",
       ltc_address: "",
       admin_chat_id: "",
+      broadcast_channel_id: "",
       welcome_message: "Welcome! Use the menu below.",
       browse_label: "Browse Gift Cards",
     }
@@ -238,7 +239,7 @@ export async function notifyAllUsers(text: string, extra: Record<string, unknown
   let sent = 0;
   for (const id of ids) {
     const r: any = await sendMessage(id, text, extra);
-    if (r && r.ok !== false) sent++;
+    if (r?.ok === true) sent++;
     await new Promise((res) => setTimeout(res, 40));
   }
   return sent;

@@ -9,9 +9,13 @@ import { toast } from "sonner";
 export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
-      { title: "Admin Sign In" },
+      { title: "Admin Sign In | Gift Card Bot" },
       { name: "description", content: "Sign in to the admin dashboard." },
       { name: "robots", content: "noindex" },
+      { property: "og:title", content: "Admin Sign In | Gift Card Bot" },
+      { property: "og:description", content: "Sign in to manage your Telegram gift-card bot." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: AuthPage,

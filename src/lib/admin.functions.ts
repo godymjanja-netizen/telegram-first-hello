@@ -860,14 +860,27 @@ export const bulkImportBins = createServerFn({ method: "POST" })
       const { error } = await supabaseAdmin.from("available_bins").insert(rows);
       if (error) throw new Error(error.message);
       // Announce the new base to everyone who ever pressed Start.
-      const { notifyAllUsers, TRUST_LINE } = await import("@/lib/telegram.server");
-      const countries = [...new Set(rows.map((r) => r.country).filter(Boolean))].slice(0, 5);
-      await notifyAllUsers(
-        `🆕 <b>New base uploaded!</b>\n\n📦 <b>${rows.length}</b> fresh BIN(s) just added` +
-          (countries.length ? `\n🌍 ${countries.join(", ")}` : "") +
-          `\n\nGrab them before they're gone 👇\n\n${TRUST_LINE}`,
-        { reply_markup: { inline_keyboard: [[{ text: "📋 View new BINs", callback_data: "bx:" }]] } },
-      ).catch((e) => console.error("[notify] failed", e));
+      const { notifyAllUsers, sendMessage, getSettings } = await import("@/lib/telegram.server");
+      const announcement = `🆕 <b>New base uploaded</b>\n📦 <b>${rows.length}</b> BINs added`;
+      const settings = await getSettings();
+      const [usersResult, channelResult] = await Promise.allSettled([
+        notifyAllUsers(announcement, {
+          reply_markup: { inline_keyboard: [[{ text: "📋 Available BINs", callback_data: "bx:" }]] },
+        }),
+        settings.broadcast_channel_id
+          ? sendMessage(settings.broadcast_channel_id, announcement)
+          : Promise.resolve(null),
+      ]);
+      const notificationFailed = usersResult.status === "rejected" ||
+        channelResult.status === "rejected" ||
+        (channelResult.status === "fulfilled" && channelResult.value?.ok === false);
+      if (notificationFailed) console.error("[notify] New base notification incomplete");
+      return {
+        added: rows.length,
+        skipped: bins.length - rows.length,
+        enriched: rows.filter((r) => r.bank || r.brand).length,
+        notificationFailed,
+      };
     }
     return {
       added: rows.length,

@@ -15,6 +15,14 @@ import {
 } from "@/lib/admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/settings")({
+  head: () => ({ meta: [
+    { title: "Settings | Gift Card Bot" },
+    { name: "description", content: "Manage settings for your Telegram gift-card bot." },
+    { property: "og:title", content: "Settings | Gift Card Bot" },
+    { property: "og:description", content: "Manage settings for your Telegram gift-card bot." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
   component: SettingsPage,
 });
 

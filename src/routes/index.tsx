@@ -15,6 +15,7 @@ export const Route = createFileRoute("/")({
         content: "Buy gift cards via Telegram, funded with Bitcoin.",
       },
       { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Home,

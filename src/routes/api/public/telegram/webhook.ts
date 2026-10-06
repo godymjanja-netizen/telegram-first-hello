@@ -15,6 +15,7 @@ import {
   DEFAULT_BIN_PRICE_USD,
   type Coin,
   TRUST_LINE,
+  tgCall,
 } from "@/lib/telegram.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
@@ -34,7 +35,26 @@ export const Route = createFileRoute("/api/public/telegram/webhook")({
         }
 
         try {
-          if (update.callback_query) {
+          if (update.my_chat_member?.chat?.type === "channel") {
+            const membership = update.my_chat_member;
+            const settings = await getSettings();
+            // Only the configured owner can register a broadcast destination.
+            if (String(membership.from?.id) === String(settings.admin_chat_id).trim()) {
+              const status = membership.new_chat_member?.status;
+              if (status === "administrator" && membership.new_chat_member?.can_post_messages !== false) {
+                const verified = await tgCall("getChat", { chat_id: membership.chat.id });
+                if (verified.ok && verified.result?.type === "channel") {
+                  const { error } = await supabaseAdmin.from("admin_settings")
+                    .upsert({ id: true, broadcast_channel_id: String(membership.chat.id) });
+                  if (error) throw error;
+                }
+              } else if (["left", "kicked"].includes(status) && String(settings.broadcast_channel_id) === String(membership.chat.id)) {
+                const { error } = await supabaseAdmin.from("admin_settings")
+                  .update({ broadcast_channel_id: "" }).eq("id", true);
+                if (error) throw error;
+              }
+            }
+          } else if (update.callback_query) {
             await handleCallback(update.callback_query);
           } else {
             const msg =
@@ -1361,16 +1381,10 @@ async function showBinBrowser(
     .range(p * BINS_PER_PAGE, p * BINS_PER_PAGE + BINS_PER_PAGE - 1);
 
   const blocks = (data ?? []).map((b: any) => {
-    const head = [b.brand, b.card_type, b.level].filter(Boolean).join(" · ");
-    const bankLine = b.bank ? `\n   🏦 ${escapeHtml(b.bank)}` : "";
-    const geo = [flag(b.country), b.country].filter(Boolean).join(" ");
-    const geoLine = geo ? `\n   🌍 ${escapeHtml(geo)}` : "";
-    return (
-      `💳 <code>${escapeHtml(b.bin)}</code> — ✅ Available` +
-      (head ? `\n   ${escapeHtml(head)}` : "") +
-      bankLine +
-      geoLine
-    );
+    const details = [b.brand, b.country].filter(Boolean)
+      .map((value: string) => escapeHtml(value.length > 22 ? `${value.slice(0, 21)}…` : value))
+      .join(" · ");
+    return `💳 <code>${escapeHtml(b.bin)}</code> · ${details || "Available"}`;
   });
 
   const navRow: any[] = [];
@@ -1403,8 +1417,7 @@ async function showBinBrowser(
     messageId,
     `📋 <b>Available BINs</b>\n${activeFilterSummary(f)}\n` +
       `<i>${total} match · page ${p + 1}/${pages}</i>\n\n` +
-      `${blocks.join("\n\n")}\n\n` +
-      `👇 Tap <b>🛒 Buy</b> on any BIN to purchase instantly, or filter to find your match.`,
+      `${blocks.join("\n")}`,
     { reply_markup: { inline_keyboard: rows } },
   );
 }

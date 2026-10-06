@@ -8,6 +8,14 @@ import { Input } from "@/components/ui/input";
 import { listBotUsers, adjustUserBalance, setUserBlocked } from "@/lib/admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/users")({
+  head: () => ({ meta: [
+    { title: "Users | Gift Card Bot" },
+    { name: "description", content: "Manage users for your Telegram gift-card bot." },
+    { property: "og:title", content: "Users | Gift Card Bot" },
+    { property: "og:description", content: "Manage users for your Telegram gift-card bot." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
   component: UsersPage,
 });
 
