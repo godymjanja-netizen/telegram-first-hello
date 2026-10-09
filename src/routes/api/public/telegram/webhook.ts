@@ -16,6 +16,7 @@ import {
   type Coin,
   TRUST_LINE,
   tgCall,
+  trackProspect,
 } from "@/lib/telegram.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
@@ -519,6 +520,7 @@ async function showProductDetail(
       reply_markup: backKeyboard(),
     });
   }
+  void trackProspect(botUser?.id, "view", p.name);
   let binBlock = "";
   if (isBinProduct(p)) {
     binBlock = `\n🎯 BIN: <code>${escapeHtml(p.bin!)}</code>`;
@@ -609,6 +611,7 @@ async function handleAddToCart(
     });
   }
 
+  void trackProspect(botUser.id, "add_cart", productId);
   const { data: existing } = await supabaseAdmin
     .from("cart_items")
     .select("id, quantity")
@@ -742,6 +745,11 @@ async function chargeAndCreateOrders(
     Math.round(items.reduce((s, i) => s + i.price_usd * i.quantity, 0) * 100) / 100;
   const balance = Number(botUser.balance_usd);
   if (balance < total) {
+    void trackProspect(
+      botUser.id,
+      "buy_failed",
+      `${items.map((i) => i.name).join(", ")} — total ${fmtUsd(total)}, balance ${fmtUsd(balance)}`,
+    );
     await editMessage(
       chatId,
       messageId,
@@ -1203,6 +1211,7 @@ async function handleBinSearch(botUser: any, chatId: number, text: string) {
   await sendMessage(chatId, `🔎 Checking BIN <code>${bin}</code>…`);
 
   const info = await lookupBin(bin);
+  void trackProspect(botUser.id, "bin_search", bin);
   const productId = await getOrCreateBinProduct(bin, info ?? {});
   const details = formatBinDetails(info);
 
