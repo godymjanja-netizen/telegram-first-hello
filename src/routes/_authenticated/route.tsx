@@ -82,6 +82,7 @@ function AuthenticatedLayout() {
     { to: "/admin/stock", label: "Stock" },
     { to: "/admin/bins", label: "Available BINs" },
     { to: "/admin/users", label: "Users" },
+    { to: "/admin/prospects", label: "Prospects" },
     { to: "/admin/orders", label: "Orders" },
     { to: "/admin/deposits", label: "Deposits" },
     { to: "/admin/contacts", label: "Messages" },

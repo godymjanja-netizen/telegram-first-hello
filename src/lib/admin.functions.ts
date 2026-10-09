@@ -996,3 +996,42 @@ export const deletePaymentMethod = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return { ok: true };
   });
+
+// -------- Prospects (almost-buyers) --------
+export const listProspects = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context);
+    const { supabaseAdmin } = await import(
+      "@/integrations/supabase/client.server"
+    );
+    const [{ data: events }, { data: orders }] = await Promise.all([
+      supabaseAdmin
+        .from("prospect_events" as any)
+        .select("id, user_id, event, detail, created_at, bot_users(telegram_id, username, first_name, blocked)")
+        .order("created_at", { ascending: false })
+        .limit(500),
+      supabaseAdmin.from("orders").select("user_id"),
+    ]);
+    const buyers = new Set((orders ?? []).map((o: any) => o.user_id));
+    const byUser = new Map<string, any>();
+    for (const e of (events ?? []) as any[]) {
+      if (buyers.has(e.user_id)) continue; // already converted
+      let p = byUser.get(e.user_id);
+      if (!p) {
+        p = {
+          user_id: e.user_id,
+          user: e.bot_users,
+          last_event: e.event,
+          last_detail: e.detail,
+          last_at: e.created_at,
+          counts: { view: 0, add_cart: 0, bin_search: 0, buy_failed: 0 },
+        };
+        byUser.set(e.user_id, p);
+      }
+      if (p.counts[e.event] !== undefined) p.counts[e.event]++;
+    }
+    return [...byUser.values()].sort(
+      (a, b) => new Date(b.last_at).getTime() - new Date(a.last_at).getTime(),
+    );
+  });
