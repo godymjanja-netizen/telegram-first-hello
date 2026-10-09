@@ -247,3 +247,21 @@ export async function notifyAllUsers(text: string, extra: Record<string, unknown
 
 export const TRUST_LINE =
   "⚡ <b>Fast & reliable:</b> orders delivered within <b>5 minutes</b> · deposits credited after network confirmation (BTC ~10–30 min, USDT/LTC ~2–10 min) · 24/7 support.";
+
+// Record a buying-intent signal (viewed product, added to cart, searched BIN,
+// failed checkout). Best-effort: never blocks the bot flow.
+export type ProspectEvent = "view" | "add_cart" | "bin_search" | "buy_failed";
+export async function trackProspect(
+  botUserId: string | undefined,
+  event: ProspectEvent,
+  detail = "",
+) {
+  if (!botUserId) return;
+  try {
+    await supabaseAdmin
+      .from("prospect_events" as any)
+      .insert({ user_id: botUserId, event, detail });
+  } catch (e) {
+    console.error("[prospect] track failed", e);
+  }
+}
