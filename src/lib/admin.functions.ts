@@ -1005,13 +1005,17 @@ export const listProspects = createServerFn({ method: "GET" })
     const { supabaseAdmin } = await import(
       "@/integrations/supabase/client.server"
     );
-    const [{ data: events }, { data: orders }] = await Promise.all([
+    const [{ data: events }, { data: orders }, { data: cartRows }] = await Promise.all([
       supabaseAdmin
         .from("prospect_events" as any)
         .select("id, user_id, event, detail, created_at, bot_users(telegram_id, username, first_name, blocked)")
         .order("created_at", { ascending: false })
         .limit(500),
       supabaseAdmin.from("orders").select("user_id"),
+      // Historical signal: items left in carts by users who never ordered.
+      supabaseAdmin
+        .from("cart_items")
+        .select("user_id, quantity, created_at, products(name), bot_users(telegram_id, username, first_name, blocked)"),
     ]);
     const buyers = new Set((orders ?? []).map((o: any) => o.user_id));
     const byUser = new Map<string, any>();
@@ -1030,6 +1034,23 @@ export const listProspects = createServerFn({ method: "GET" })
         byUser.set(e.user_id, p);
       }
       if (p.counts[e.event] !== undefined) p.counts[e.event]++;
+    }
+    // Fold in abandoned carts (pre-dates prospect tracking).
+    for (const c of (cartRows ?? []) as any[]) {
+      if (buyers.has(c.user_id)) continue;
+      let p = byUser.get(c.user_id);
+      if (!p) {
+        p = {
+          user_id: c.user_id,
+          user: c.bot_users,
+          last_event: "add_cart",
+          last_detail: c.products?.name ?? "",
+          last_at: c.created_at,
+          counts: { view: 0, add_cart: 0, bin_search: 0, buy_failed: 0 },
+        };
+        byUser.set(c.user_id, p);
+      }
+      p.counts.add_cart += c.quantity ?? 1;
     }
     return [...byUser.values()].sort(
       (a, b) => new Date(b.last_at).getTime() - new Date(a.last_at).getTime(),
