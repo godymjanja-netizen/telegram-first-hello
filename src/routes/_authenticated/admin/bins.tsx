@@ -12,6 +12,7 @@ import {
   deleteAvailableBin,
   bulkImportBins,
   setAvailableBinActive,
+  broadcastNewBase,
 } from "@/lib/admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/bins")({
@@ -36,6 +37,17 @@ function BinsPage() {
   const [price, setPrice] = useState(20);
   const [q, setQ] = useState("");
   const [onlyActive, setOnlyActive] = useState(false);
+  const [pending, setPending] = useState(0);
+  const broadcastFn = useServerFn(broadcastNewBase);
+  const bc = useMutation({
+    mutationFn: () => broadcastFn({ data: { count: pending } }),
+    onSuccess: (r: any) => {
+      setPending(0);
+      toast.success(`Broadcast sent to ${r.sent} user(s)`);
+      if (r.notificationFailed) toast.warning("Some alerts could not be delivered. Check the bot’s channel permissions.");
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Failed"),
+  });
 
   const { data: bins = [] } = useQuery({
     queryKey: ["available-bins"],
@@ -53,7 +65,7 @@ function BinsPage() {
       toast.success(
         `Added ${r.added} BIN(s)${r.skipped ? `, skipped ${r.skipped} duplicate(s)` : ""}`,
       );
-      if (r.notificationFailed) toast.warning("BINs saved, but some upload alerts could not be delivered. Check the bot’s channel permissions.");
+      if (r.added) setPending((n) => n + r.added);
     },
     onError: (e: any) => toast.error(e?.message ?? "Failed"),
   });
@@ -129,6 +141,13 @@ function BinsPage() {
             onClick={() => imp.mutate()}
           >
             {imp.isPending ? "Importing…" : "Import BINs"}
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={pending === 0 || bc.isPending}
+            onClick={() => bc.mutate()}
+          >
+            {bc.isPending ? "Broadcasting…" : `📣 Broadcast ${pending} new BIN(s)`}
           </Button>
         </div>
       </div>

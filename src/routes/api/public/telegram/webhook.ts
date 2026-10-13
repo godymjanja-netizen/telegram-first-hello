@@ -1432,8 +1432,13 @@ async function showBinBrowser(
     );
   }
 
-  const pages = Math.max(1, Math.ceil(total / BINS_PER_PAGE));
-  const p = Math.min(Math.max(0, f.p ?? 0), pages - 1);
+  // Users without balance only see a preview; topping up unlocks the full list.
+  const { data: viewer } = await supabaseAdmin
+    .from("bot_users").select("balance_usd").eq("telegram_id", chatId).maybeSingle();
+  const locked = Number(viewer?.balance_usd ?? 0) <= 0;
+  if (locked) f = {};
+  const pages = locked ? 1 : Math.max(1, Math.ceil(total / BINS_PER_PAGE));
+  const p = locked ? 0 : Math.min(Math.max(0, f.p ?? 0), pages - 1);
 
   const { data } = await applyBinFilters(
     supabaseAdmin
@@ -1469,6 +1474,21 @@ async function showBinBrowser(
     callback_data: `bb:${b.bin}`,
   }));
   for (let i = 0; i < buyBtns.length; i += 2) rows.push(buyBtns.slice(i, i + 2));
+  const hiddenCount = Math.max(0, total - (data ?? []).length);
+  if (locked) {
+    rows.push([{ text: `🔓 Top up to unlock ${hiddenCount}+ more BINs`, callback_data: "menu:deposit" }]);
+    rows.push([{ text: "🔍 Search a BIN", callback_data: "menu:search" }]);
+    rows.push([{ text: "⬅️ Main Menu", callback_data: "menu:main" }]);
+    return editMessage(
+      chatId,
+      messageId,
+      `📋 <b>Available BINs</b> — preview\n\n${blocks.join("\n")}\n\n` +
+        (hiddenCount
+          ? `🔒 <b>${hiddenCount} more BINs</b> are in stock. Top up your balance to unlock the full list, filters and new bases first.`
+          : `🔒 Top up your balance to unlock filters and see new bases first.`),
+      { reply_markup: { inline_keyboard: rows } },
+    );
+  }
   rows.push(...filterButtons(f));
   if (hasFilters)
     rows.push([{ text: "♻️ Clear filters", callback_data: "bx:" }]);
