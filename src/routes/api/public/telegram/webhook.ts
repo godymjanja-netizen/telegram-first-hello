@@ -520,6 +520,12 @@ async function showProductDetail(
       reply_markup: backKeyboard(),
     });
   }
+  // Never sell a BIN that's no longer listed (old buttons/carts).
+  if (isBinProduct(p) && !(await getListedBin(p.bin!))) {
+    return editMessage(chatId, messageId, "❌ This BIN is no longer in stock.", {
+      reply_markup: { inline_keyboard: [[{ text: "📋 Available BINs", callback_data: "bx:" }], [{ text: "🏠 Main Menu", callback_data: "menu:main" }]] },
+    });
+  }
   void trackProspect(botUser?.id, "view", p.name);
   let binBlock = "";
   if (isBinProduct(p)) {
@@ -1205,8 +1211,7 @@ async function handleBinSearch(botUser: any, chatId: number, text: string) {
     );
     return;
   }
-  await setBotUserState(botUser.id, "idle", { last_bin: bin });
-  botUser.last_bin = bin;
+  await setBotUserState(botUser.id, "idle");
 
   await sendMessage(chatId, `🔎 Checking BIN <code>${bin}</code>…`);
 
@@ -1231,6 +1236,8 @@ async function handleBinSearch(botUser: any, chatId: number, text: string) {
     return;
   }
 
+  await setBotUserState(botUser.id, "idle", { last_bin: bin });
+  botUser.last_bin = bin;
   const productId = await getOrCreateBinProduct(bin, info ?? {}, Number(listed.price_usd));
   await sendMessage(
     chatId,
