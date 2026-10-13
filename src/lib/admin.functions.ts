@@ -859,33 +859,42 @@ export const bulkImportBins = createServerFn({ method: "POST" })
     if (rows.length) {
       const { error } = await supabaseAdmin.from("available_bins").insert(rows);
       if (error) throw new Error(error.message);
-      // Announce the new base to everyone who ever pressed Start.
-      const { notifyAllUsers, sendMessage, getSettings } = await import("@/lib/telegram.server");
-      const announcement = `🆕 <b>New base uploaded</b>\n📦 <b>${rows.length}</b> BINs added`;
-      const settings = await getSettings();
-      const [usersResult, channelResult] = await Promise.allSettled([
-        notifyAllUsers(announcement, {
-          reply_markup: { inline_keyboard: [[{ text: "📋 Available BINs", callback_data: "bx:" }]] },
-        }),
-        settings.broadcast_channel_id
-          ? sendMessage(settings.broadcast_channel_id, announcement)
-          : Promise.resolve(null),
-      ]);
-      const notificationFailed = usersResult.status === "rejected" ||
-        channelResult.status === "rejected" ||
-        (channelResult.status === "fulfilled" && channelResult.value?.ok === false);
-      if (notificationFailed) console.error("[notify] New base notification incomplete");
       return {
         added: rows.length,
         skipped: bins.length - rows.length,
         enriched: rows.filter((r) => r.bank || r.brand).length,
-        notificationFailed,
       };
     }
     return {
       added: rows.length,
       skipped: bins.length - rows.length,
       enriched: rows.filter((r) => r.bank || r.brand).length,
+    };
+  });
+
+// Manual "new base" announcement: admin presses Broadcast after importing.
+export const broadcastNewBase = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { count: number }) => ({ count: Math.max(1, Math.floor(Number(d?.count) || 0)) }))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    const { notifyAllUsers, sendMessage, getSettings } = await import("@/lib/telegram.server");
+    const announcement = `🆕 <b>New base uploaded</b>\n📦 <b>${data.count}</b> BINs added`;
+    const settings = await getSettings();
+    const [usersResult, channelResult] = await Promise.allSettled([
+      notifyAllUsers(announcement, {
+        reply_markup: { inline_keyboard: [[{ text: "📋 Available BINs", callback_data: "bx:" }]] },
+      }),
+      settings.broadcast_channel_id
+        ? sendMessage(settings.broadcast_channel_id, announcement)
+        : Promise.resolve(null),
+    ]);
+    const notificationFailed = usersResult.status === "rejected" ||
+      channelResult.status === "rejected" ||
+      (channelResult.status === "fulfilled" && (channelResult.value as any)?.ok === false);
+    return {
+      sent: usersResult.status === "fulfilled" ? usersResult.value : 0,
+      notificationFailed,
     };
   });
 
