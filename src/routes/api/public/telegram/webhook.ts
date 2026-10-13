@@ -520,6 +520,12 @@ async function showProductDetail(
       reply_markup: backKeyboard(),
     });
   }
+  // Never sell a BIN that's no longer listed (old buttons/carts).
+  if (isBinProduct(p) && !(await getListedBin(p.bin!))) {
+    return editMessage(chatId, messageId, "❌ This BIN is no longer in stock.", {
+      reply_markup: { inline_keyboard: [[{ text: "📋 Available BINs", callback_data: "bx:" }], [{ text: "🏠 Main Menu", callback_data: "menu:main" }]] },
+    });
+  }
   void trackProspect(botUser?.id, "view", p.name);
   let binBlock = "";
   if (isBinProduct(p)) {
@@ -1205,19 +1211,37 @@ async function handleBinSearch(botUser: any, chatId: number, text: string) {
     );
     return;
   }
-  await setBotUserState(botUser.id, "idle", { last_bin: bin });
-  botUser.last_bin = bin;
+  await setBotUserState(botUser.id, "idle");
 
   await sendMessage(chatId, `🔎 Checking BIN <code>${bin}</code>…`);
 
   const info = await lookupBin(bin);
   void trackProspect(botUser.id, "bin_search", bin);
-  const productId = await getOrCreateBinProduct(bin, info ?? {});
   const details = formatBinDetails(info);
+  const listed = await getListedBin(bin);
 
+  if (!listed) {
+    const alts = await similarListedBins(info);
+    const rows: any[] = alts.map((b: any) => [
+      { text: `🛒 ${b.bin}${b.country ? " · " + b.country : ""}`, callback_data: `bb:${b.bin}` },
+    ]);
+    rows.push([{ text: "📋 Available BINs", callback_data: "bx:" }]);
+    rows.push([{ text: "🔍 Search another", callback_data: "menu:search" }, { text: "🏠 Main Menu", callback_data: "menu:main" }]);
+    await sendMessage(
+      chatId,
+      `🔍 <b>BIN ${bin}</b>\n❌ <b>Not in stock right now</b>\n\n${details}` +
+        (alts.length ? `\n\n✨ <b>Similar BINs in stock:</b>` : `\n\nBrowse what's in stock below — new bases are added often.`),
+      { reply_markup: { inline_keyboard: rows } },
+    );
+    return;
+  }
+
+  await setBotUserState(botUser.id, "idle", { last_bin: bin });
+  botUser.last_bin = bin;
+  const productId = await getOrCreateBinProduct(bin, info ?? {}, Number(listed.price_usd));
   await sendMessage(
     chatId,
-    `🔍 <b>BIN ${bin}</b>\n✅ <b>Available</b>\n\n${details}`,
+    `🔍 <b>BIN ${bin}</b>\n✅ <b>In stock</b>\n\n${details}`,
     {
       reply_markup: {
         inline_keyboard: [
@@ -1229,6 +1253,36 @@ async function handleBinSearch(botUser: any, chatId: number, text: string) {
   );
 }
 
+async function getListedBin(bin: string) {
+  const { data } = await supabaseAdmin
+    .from("available_bins")
+    .select("*")
+    .eq("bin", bin)
+    .eq("active", true)
+    .maybeSingle();
+  return data;
+}
+
+// Suggest in-stock BINs matching the searched BIN's brand/country so a miss isn't a dead end.
+async function similarListedBins(info: any) {
+  const pick = async (col: string, val?: string) => {
+    if (!val) return [];
+    const { data } = await supabaseAdmin
+      .from("available_bins").select("bin, country").eq("active", true)
+      .ilike(col, `%${val}%`).limit(4);
+    return data ?? [];
+  };
+  let out: any[] = await pick("country", info?.country);
+  if (out.length < 4) out = [...out, ...(await pick("brand", info?.scheme))];
+  if (!out.length) {
+    const { data } = await supabaseAdmin
+      .from("available_bins").select("bin, country").eq("active", true).limit(4);
+    out = data ?? [];
+  }
+  const seen = new Set<string>();
+  return out.filter((b) => !seen.has(b.bin) && seen.add(b.bin)).slice(0, 4);
+}
+
 async function handleBinSearchPublic(chatId: number | string, bin: string) {
   bin = bin.replace(/\D/g, "").slice(0, 6);
   if (bin.length !== 6) {
@@ -1237,10 +1291,11 @@ async function handleBinSearchPublic(chatId: number | string, bin: string) {
   }
   const info = await lookupBin(bin);
   const details = formatBinDetails(info);
+  const listed = await getListedBin(bin);
 
   await sendMessage(
     chatId,
-    `🔍 <b>BIN ${bin}</b>\n✅ <b>Available</b>\n\n${details}`,
+    `🔍 <b>BIN ${bin}</b>\n${listed ? "✅ <b>In stock</b> — buy it in the bot" : "❌ <b>Not in stock</b>"}\n\n${details}`,
   );
 }
 
