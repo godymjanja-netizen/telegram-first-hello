@@ -265,3 +265,48 @@ export async function trackProspect(
     console.error("[prospect] track failed", e);
   }
 }
+
+// True when the user is a member of the required channel (or none is set).
+export async function isChatMember(userId: number, channelId: string | null | undefined): Promise<boolean> {
+  const channel = String(channelId ?? "").trim();
+  if (!channel) return true;
+  const r: any = await tgCall("getChatMember", {
+    chat_id: normalizeChatId(channel),
+    user_id: userId,
+  });
+  const status = r?.result?.status;
+  return r?.ok === true && ["creator", "administrator", "member", "restricted"].includes(status);
+}
+
+// Commands list shown in Telegram's menu: static + every enabled endpoint command.
+export async function buildBotCommands(): Promise<{ command: string; description: string }[]> {
+  const { data: eps } = await supabaseAdmin
+    .from("api_endpoints")
+    .select("name, command_name, description")
+    .eq("enabled", true)
+    .order("created_at", { ascending: true });
+  const list = [
+    { command: "start", description: "Open the main menu" },
+    { command: "help", description: "How to use this bot" },
+    { command: "status", description: "Balance, free tries and usage" },
+    { command: "balance", description: "Show your balance" },
+    { command: "history", description: "Your recent requests" },
+    { command: "verify", description: "Verify channel membership" },
+    { command: "bin", description: "BIN lookup — /bin 411111" },
+    { command: "cancel", description: "Cancel the current action" },
+  ];
+  for (const e of (eps ?? []) as any[]) {
+    if (!/^[a-z][a-z0-9_]{0,31}$/.test(e.command_name)) continue;
+    list.push({
+      command: e.command_name,
+      description: String(e.description || e.name).slice(0, 256),
+    });
+  }
+  return list;
+}
+
+// Push the command menu to Telegram (call after endpoint changes or /synccommands).
+export async function syncBotCommands() {
+  const commands = await buildBotCommands();
+  return tgCall("setMyCommands", { commands });
+}
