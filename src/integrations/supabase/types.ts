@@ -21,8 +21,10 @@ export type Database = {
           browse_label: string
           btc_address: string
           channel_link: string | null
+          free_trial_requests: number
           id: boolean
           ltc_address: string | null
+          required_channel_id: string | null
           sync_secret: string | null
           updated_at: string
           usdt_address: string | null
@@ -36,8 +38,10 @@ export type Database = {
           browse_label?: string
           btc_address?: string
           channel_link?: string | null
+          free_trial_requests?: number
           id?: boolean
           ltc_address?: string | null
+          required_channel_id?: string | null
           sync_secret?: string | null
           updated_at?: string
           usdt_address?: string | null
@@ -51,8 +55,10 @@ export type Database = {
           browse_label?: string
           btc_address?: string
           channel_link?: string | null
+          free_trial_requests?: number
           id?: boolean
           ltc_address?: string | null
+          required_channel_id?: string | null
           sync_secret?: string | null
           updated_at?: string
           usdt_address?: string | null
@@ -61,6 +67,164 @@ export type Database = {
           welcome_message?: string
         }
         Relationships: []
+      }
+      api_endpoints: {
+        Row: {
+          command_name: string
+          cost_per_request: number
+          created_at: string
+          description: string
+          enabled: boolean
+          id: string
+          method: string
+          name: string
+          param_names: string
+          path: string
+          provider_id: string
+          requires_membership: boolean
+        }
+        Insert: {
+          command_name: string
+          cost_per_request?: number
+          created_at?: string
+          description?: string
+          enabled?: boolean
+          id?: string
+          method?: string
+          name: string
+          param_names?: string
+          path: string
+          provider_id: string
+          requires_membership?: boolean
+        }
+        Update: {
+          command_name?: string
+          cost_per_request?: number
+          created_at?: string
+          description?: string
+          enabled?: boolean
+          id?: string
+          method?: string
+          name?: string
+          param_names?: string
+          path?: string
+          provider_id?: string
+          requires_membership?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "api_endpoints_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "api_providers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      api_providers: {
+        Row: {
+          auth_header_name: string | null
+          auth_query_param: string | null
+          auth_type: string
+          base_url: string
+          created_at: string
+          enabled: boolean
+          id: string
+          name: string
+          secret_value: string | null
+        }
+        Insert: {
+          auth_header_name?: string | null
+          auth_query_param?: string | null
+          auth_type?: string
+          base_url: string
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          name: string
+          secret_value?: string | null
+        }
+        Update: {
+          auth_header_name?: string | null
+          auth_query_param?: string | null
+          auth_type?: string
+          base_url?: string
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          name?: string
+          secret_value?: string | null
+        }
+        Relationships: []
+      }
+      api_request_logs: {
+        Row: {
+          charged_usd: number
+          cost_usd: number
+          created_at: string
+          dedupe_day: string
+          dedupe_key: string
+          duration_ms: number | null
+          endpoint_id: string
+          error: string | null
+          id: string
+          ok: boolean
+          params: Json
+          response_excerpt: string | null
+          status_code: number | null
+          used_trial: boolean
+          user_id: string
+        }
+        Insert: {
+          charged_usd?: number
+          cost_usd?: number
+          created_at?: string
+          dedupe_day?: string
+          dedupe_key: string
+          duration_ms?: number | null
+          endpoint_id: string
+          error?: string | null
+          id?: string
+          ok?: boolean
+          params?: Json
+          response_excerpt?: string | null
+          status_code?: number | null
+          used_trial?: boolean
+          user_id: string
+        }
+        Update: {
+          charged_usd?: number
+          cost_usd?: number
+          created_at?: string
+          dedupe_day?: string
+          dedupe_key?: string
+          duration_ms?: number | null
+          endpoint_id?: string
+          error?: string | null
+          id?: string
+          ok?: boolean
+          params?: Json
+          response_excerpt?: string | null
+          status_code?: number | null
+          used_trial?: boolean
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "api_request_logs_endpoint_id_fkey"
+            columns: ["endpoint_id"]
+            isOneToOne: false
+            referencedRelation: "api_endpoints"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "api_request_logs_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "bot_users"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       available_bins: {
         Row: {
@@ -116,6 +280,7 @@ export type Database = {
           id: string
           last_bin: string | null
           pending_coin: string | null
+          pending_endpoint_id: string | null
           state: Database["public"]["Enums"]["bot_user_state"]
           telegram_id: number
           updated_at: string
@@ -129,6 +294,7 @@ export type Database = {
           id?: string
           last_bin?: string | null
           pending_coin?: string | null
+          pending_endpoint_id?: string | null
           state?: Database["public"]["Enums"]["bot_user_state"]
           telegram_id: number
           updated_at?: string
@@ -142,6 +308,7 @@ export type Database = {
           id?: string
           last_bin?: string | null
           pending_coin?: string | null
+          pending_endpoint_id?: string | null
           state?: Database["public"]["Enums"]["bot_user_state"]
           telegram_id?: number
           updated_at?: string
@@ -293,6 +460,48 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "deposits_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "bot_users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      endpoint_usage: {
+        Row: {
+          endpoint_id: string
+          last_used_at: string | null
+          requests: number
+          total_cost: number
+          trials_used: number
+          user_id: string
+        }
+        Insert: {
+          endpoint_id: string
+          last_used_at?: string | null
+          requests?: number
+          total_cost?: number
+          trials_used?: number
+          user_id: string
+        }
+        Update: {
+          endpoint_id?: string
+          last_used_at?: string | null
+          requests?: number
+          total_cost?: number
+          trials_used?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "endpoint_usage_endpoint_id_fkey"
+            columns: ["endpoint_id"]
+            isOneToOne: false
+            referencedRelation: "api_endpoints"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "endpoint_usage_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "bot_users"
@@ -599,12 +808,26 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      consume_endpoint_request: {
+        Args: {
+          p_cost: number
+          p_dedupe_key: string
+          p_endpoint: string
+          p_trial_limit: number
+          p_user: string
+        }
+        Returns: Json
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
           _user_id: string
         }
         Returns: boolean
+      }
+      release_endpoint_request: {
+        Args: { p_log_id: string }
+        Returns: undefined
       }
     }
     Enums: {
@@ -615,6 +838,7 @@ export type Database = {
         | "awaiting_contact"
         | "awaiting_bin"
         | "awaiting_review"
+        | "awaiting_endpoint"
       deposit_status: "pending" | "approved" | "rejected"
       order_status: "pending" | "fulfilled" | "cancelled"
       stock_status: "available" | "reserved" | "delivered"
@@ -752,6 +976,7 @@ export const Constants = {
         "awaiting_contact",
         "awaiting_bin",
         "awaiting_review",
+        "awaiting_endpoint",
       ],
       deposit_status: ["pending", "approved", "rejected"],
       order_status: ["pending", "fulfilled", "cancelled"],
