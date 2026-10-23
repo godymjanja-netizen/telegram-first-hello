@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { createHash } from "crypto";
 import {
   sendMessage,
   answerCallback,
@@ -17,7 +18,14 @@ import {
   TRUST_LINE,
   tgCall,
   trackProspect,
+  isChatMember,
+  syncBotCommands,
 } from "@/lib/telegram.server";
+import {
+  callApiEndpoint,
+  formatApiResponse,
+  parseParamNames,
+} from "@/lib/api-connector.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
 export const Route = createFileRoute("/api/public/telegram/webhook")({
@@ -136,6 +144,10 @@ async function handleMessage(msg: any) {
       await handleBinSearch(botUser, chatId, text);
       return;
     }
+    if ((botUser.state as string) === "awaiting_endpoint" && (botUser as any).pending_endpoint_id) {
+      await runApiCommandFromText(botUser, chatId, String((botUser as any).pending_endpoint_id), text);
+      return;
+    }
     // Ignore free-form chatter in groups.
     if (chatType !== "private") return;
   }
@@ -162,7 +174,7 @@ async function handleMessage(msg: any) {
   }
 
   if (text === "/cancel") {
-    await setBotUserState(botUser.id, "idle", { pending_coin: null });
+    await setBotUserState(botUser.id, "idle", { pending_coin: null, pending_endpoint_id: null } as any);
     await sendMessage(chatId, "Cancelled.", {
       reply_markup: mainMenuKeyboard(await getSettings()),
     });
@@ -190,6 +202,13 @@ async function handleMessage(msg: any) {
       }
     }
     return;
+  }
+
+  const [first, ...rest] = text.split(/\s+/);
+  if (first.startsWith("/")) {
+    const cmd = first.slice(1).toLowerCase().replace(/@[^@]*$/, "");
+    const handled = await handleBotCommand(botUser, chatId, chatType, cmd, rest, isAdminChat);
+    if (handled) return;
   }
 
   if (chatType === "private") {
