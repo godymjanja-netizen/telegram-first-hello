@@ -883,7 +883,7 @@ export const broadcastNewBase = createServerFn({ method: "POST" })
     const settings = await getSettings();
     const [usersResult, channelResult] = await Promise.allSettled([
       notifyAllUsers(announcement, {
-        reply_markup: { inline_keyboard: [[{ text: "📋 Available BINs", callback_data: "bx:" }]] },
+        reply_markup: { inline_keyboard: [[{ text: "🔍 Search a BIN", callback_data: "menu:search" }]] },
       }),
       settings.broadcast_channel_id
         ? sendMessage(settings.broadcast_channel_id, announcement)
