@@ -305,8 +305,6 @@ async function handleCallback(cb: any) {
           `🔍 <b>Search by BIN</b>\n\nType the first <b>6 digits</b> of the card BIN. Send /cancel to abort.`,
           { reply_markup: backKeyboard() },
         );
-      case "bins":
-        return showBinBrowser(chatId, messageId, {});
       case "cart":
         return showCart(chatId, messageId, botUser.id);
       case "balance":
