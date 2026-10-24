@@ -297,6 +297,7 @@ async function handleCallback(cb: any) {
       case "browse":
         return showCategories(chatId, messageId);
       case "search":
+      case "bins": // legacy "Available BINs" button now opens BIN search
         await setBotUserState(botUser.id, "awaiting_bin");
         return editMessage(
           chatId,
@@ -352,23 +353,9 @@ async function handleCallback(cb: any) {
     }
   }
 
-  if (ns === "bins" && arg === "p") {
-    return showBinBrowser(chatId, messageId, { p: Number(arg2) || 0 });
-  }
-
-  // Filtered BIN browser: bx:<filters>
-  if (ns === "bx") {
-    return showBinBrowser(chatId, messageId, decodeFilters(data.slice(3)));
-  }
-
-  // Filter option picker: bo:<field>:<filters>
-  if (ns === "bo" && arg) {
-    return showBinFilterOptions(
-      chatId,
-      messageId,
-      arg,
-      decodeFilters(data.split(":").slice(2).join(":")),
-    );
+  // Legacy "Available BINs" buttons from older messages: fall back to the main menu.
+  if (ns === "bins" || ns === "bx" || ns === "bo") {
+    return showMain(chatId, messageId, from);
   }
 
   // Buy a specific listed BIN: bb:<bin>
@@ -381,7 +368,7 @@ async function handleCallback(cb: any) {
       .maybeSingle();
     if (!ab) {
       return editMessage(chatId, messageId, "❌ This BIN is no longer available.", {
-        reply_markup: { inline_keyboard: [[{ text: "📋 Available BINs", callback_data: "bx:" }]] },
+        reply_markup: { inline_keyboard: [[{ text: "🔍 Search a BIN", callback_data: "menu:search" }]] },
       });
     }
     const productId = await getOrCreateBinProduct(
@@ -542,7 +529,7 @@ async function showProductDetail(
   // Never sell a BIN that's no longer listed (old buttons/carts).
   if (isBinProduct(p) && !(await getListedBin(p.bin!))) {
     return editMessage(chatId, messageId, "❌ This BIN is no longer in stock.", {
-      reply_markup: { inline_keyboard: [[{ text: "📋 Available BINs", callback_data: "bx:" }], [{ text: "🏠 Main Menu", callback_data: "menu:main" }]] },
+      reply_markup: { inline_keyboard: [[{ text: "🔍 Search a BIN", callback_data: "menu:search" }], [{ text: "🏠 Main Menu", callback_data: "menu:main" }]] },
     });
   }
   void trackProspect(botUser?.id, "view", p.name);
@@ -1244,7 +1231,6 @@ async function handleBinSearch(botUser: any, chatId: number, text: string) {
     const rows: any[] = alts.map((b: any) => [
       { text: `🛒 ${b.bin}${b.country ? " · " + b.country : ""}`, callback_data: `bb:${b.bin}` },
     ]);
-    rows.push([{ text: "📋 Available BINs", callback_data: "bx:" }]);
     rows.push([{ text: "🔍 Search another", callback_data: "menu:search" }, { text: "🏠 Main Menu", callback_data: "menu:main" }]);
     await sendMessage(
       chatId,
