@@ -75,7 +75,6 @@ export const mainMenuKeyboard = (settings?: any) => {
   const browseLabel = settings?.browse_label?.trim() || "Browse Gift Cards";
   const rows: any[] = [
     [{ text: `🎁 ${browseLabel}`, callback_data: "menu:browse" }],
-    [{ text: "🔍 Search BIN", callback_data: "menu:search" }],
     [
       { text: "🛒 Cart", callback_data: "menu:cart" },
       { text: "💰 Balance", callback_data: "menu:balance" },
