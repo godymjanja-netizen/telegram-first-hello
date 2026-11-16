@@ -218,6 +218,291 @@ async function handleMessage(msg: any) {
   }
 }
 
+async function handleBotCommand(
+  botUser: any,
+  chatId: number,
+  chatType: string,
+  command: string,
+  args: string[],
+  isAdminChat: boolean,
+): Promise<boolean> {
+  if (command === "help") {
+    const { data: endpoints } = await supabaseAdmin
+      .from("api_endpoints")
+      .select("name, command_name, description, param_names, cost_per_request, requires_membership, api_providers(enabled)")
+      .eq("enabled", true)
+      .order("created_at", { ascending: true });
+    const rows = (endpoints ?? []).filter((endpoint: any) => {
+      const provider = Array.isArray(endpoint.api_providers)
+        ? endpoint.api_providers[0]
+        : endpoint.api_providers;
+      return provider?.enabled === true;
+    });
+    const dynamic = rows.map((endpoint: any) => {
+      const params = parseParamNames(endpoint.param_names);
+      const usage = params.length ? ` ${params.map((name) => `<${escapeHtml(name)}>`).join(" ")}` : "";
+      const price = Number(endpoint.cost_per_request) > 0
+        ? ` · ${fmtUsd(endpoint.cost_per_request)}`
+        : " · free";
+      const membership = endpoint.requires_membership ? " · channel required" : "";
+      const description = endpoint.description
+        ? ` — ${escapeHtml(endpoint.description)}`
+        : "";
+      return `/${escapeHtml(endpoint.command_name)}${usage}${price}${membership}${description}`;
+    });
+    await sendMessage(
+      chatId,
+      `<b>Bot commands</b>\n\n/start — Open the main menu\n/help — Show commands\n/status — Usage and free requests\n/balance — View your balance\n/history — Recent API requests\n/verify — Check channel membership\n/bin 411111 — BIN lookup\n/cancel — Cancel the current action${dynamic.length ? `\n\n<b>Available API commands</b>\n${dynamic.join("\n")}` : ""}`,
+    );
+    return true;
+  }
+
+  if (command === "balance") {
+    if (chatType !== "private") {
+      await sendMessage(chatId, "For privacy, check your balance in a private chat with the bot.");
+      return true;
+    }
+    const { data: user } = await supabaseAdmin
+      .from("bot_users")
+      .select("balance_usd")
+      .eq("id", botUser.id)
+      .maybeSingle();
+    await sendMessage(chatId, `💰 <b>Balance</b>\n\n${fmtUsd(user?.balance_usd ?? botUser.balance_usd)}`);
+    return true;
+  }
+
+  if (command === "status") {
+    if (chatType !== "private") {
+      await sendMessage(chatId, "For privacy, check your usage in a private chat with the bot.");
+      return true;
+    }
+    const [settings, balanceResult, usageResult] = await Promise.all([
+      getSettings(),
+      supabaseAdmin.from("bot_users").select("balance_usd").eq("id", botUser.id).maybeSingle(),
+      supabaseAdmin
+        .from("endpoint_usage")
+        .select("requests, trials_used, total_cost, api_endpoints(name, command_name)")
+        .eq("user_id", botUser.id),
+    ]);
+    const trialLimit = Math.max(0, Number((settings as any).free_trial_requests ?? 1));
+    const usageLines = (usageResult.data ?? []).map((usage: any) => {
+      const endpoint = Array.isArray(usage.api_endpoints)
+        ? usage.api_endpoints[0]
+        : usage.api_endpoints;
+      if (!endpoint) return null;
+      const remaining = Math.max(0, trialLimit - Number(usage.trials_used ?? 0));
+      return `/${escapeHtml(endpoint.command_name)} — ${Number(usage.requests ?? 0)} request(s), ${remaining} free request(s) left, charged ${fmtUsd(usage.total_cost)}`;
+    }).filter(Boolean);
+    await sendMessage(
+      chatId,
+      `📊 <b>Your status</b>\n\nBalance: <b>${fmtUsd(balanceResult.data?.balance_usd ?? botUser.balance_usd)}</b>\nFree requests are counted per command.${usageLines.length ? `\n\n${usageLines.join("\n")}` : "\n\nNo API requests yet."}`,
+    );
+    return true;
+  }
+
+  if (command === "history") {
+    if (chatType !== "private") {
+      await sendMessage(chatId, "For privacy, view request history in a private chat with the bot.");
+      return true;
+    }
+    const { data: logs } = await supabaseAdmin
+      .from("api_request_logs")
+      .select("created_at, ok, error, used_trial, charged_usd, status_code, api_endpoints(name, command_name)")
+      .eq("user_id", botUser.id)
+      .order("created_at", { ascending: false })
+      .limit(10);
+    if (!logs?.length) {
+      await sendMessage(chatId, "📜 <b>Recent requests</b>\n\nNo API requests yet.");
+      return true;
+    }
+    const lines = logs.map((log: any) => {
+      const endpoint = Array.isArray(log.api_endpoints) ? log.api_endpoints[0] : log.api_endpoints;
+      const outcome = log.error === "in-flight"
+        ? "in progress"
+        : log.ok
+          ? "complete"
+          : `failed${log.status_code ? ` · HTTP ${log.status_code}` : ""}`;
+      const payment = log.used_trial ? "free trial" : `charged ${fmtUsd(log.charged_usd)}`;
+      const when = new Date(log.created_at).toLocaleString("en-GB", { timeZone: "UTC" });
+      return `• <b>${escapeHtml(endpoint?.name ?? endpoint?.command_name ?? "API request")}</b> — ${outcome}, ${payment}\n  ${escapeHtml(when)} UTC`;
+    });
+    await sendMessage(chatId, `📜 <b>Recent requests</b>\n\n${lines.join("\n")}`);
+    return true;
+  }
+
+  if (command === "verify") {
+    if (chatType !== "private") {
+      await sendMessage(chatId, "Please verify channel membership in a private chat with the bot.");
+      return true;
+    }
+    const settings = await getSettings();
+    const channel = String((settings as any).required_channel_id ?? "").trim();
+    if (!channel) {
+      await sendMessage(chatId, "✅ No channel membership is required.");
+      return true;
+    }
+    const member = await isChatMember(Number(botUser.telegram_id), channel);
+    await sendMessage(chatId, member
+      ? "✅ Your channel membership is verified."
+      : "❌ I couldn't verify your membership. Join the required channel, then try /verify again.");
+    return true;
+  }
+
+  if (command === "admin") {
+    if (!isAdminChat) {
+      await sendMessage(chatId, "This command is for the bot administrator only.");
+      return true;
+    }
+    await sendMessage(
+      chatId,
+      "🛠 <b>Bot admin</b>\n\nUse the website dashboard to manage the store.\n/synccommands — Refresh the Telegram command menu",
+    );
+    return true;
+  }
+
+  if (command === "synccommands") {
+    if (!isAdminChat) {
+      await sendMessage(chatId, "This command is for the bot administrator only.");
+      return true;
+    }
+    const result: any = await syncBotCommands();
+    await sendMessage(chatId, result?.ok
+      ? "✅ Telegram command menu refreshed."
+      : "❌ Telegram could not refresh the command menu. Please try again later.");
+    return true;
+  }
+
+  const { data: endpoint } = await supabaseAdmin
+    .from("api_endpoints")
+    .select("command_name")
+    .eq("command_name", command)
+    .eq("enabled", true)
+    .maybeSingle();
+  if (!endpoint) return false;
+  if (chatType !== "private") {
+    await sendMessage(chatId, "For privacy, run API commands in a private chat with the bot.");
+    return true;
+  }
+  await runApiCommandFromText(botUser, chatId, endpoint.command_name, args.join(" "));
+  return true;
+}
+
+async function runApiCommandFromText(
+  botUser: any,
+  chatId: number,
+  endpointId: string,
+  text: string,
+) {
+  const { data: endpoint } = await supabaseAdmin
+    .from("api_endpoints")
+    .select("*, api_providers(*)")
+    .eq("id", endpointId)
+    .maybeSingle();
+  const providerValue = (endpoint as any)?.api_providers;
+  const provider = Array.isArray(providerValue) ? providerValue[0] : providerValue;
+  if (!endpoint || !endpoint.enabled || !provider?.enabled) {
+    await setBotUserState(botUser.id, "idle", { pending_endpoint_id: null } as any);
+    await sendMessage(chatId, "That API command is currently unavailable.");
+    return;
+  }
+
+  const names = parseParamNames(endpoint.param_names);
+  const values = text.trim() ? text.trim().split(/\s+/) : [];
+  if (values.length !== names.length) {
+    if (values.length === 0 && names.length > 0) {
+      await setBotUserState(botUser.id, "awaiting_endpoint", { pending_endpoint_id: endpoint.id } as any);
+      await sendMessage(
+        chatId,
+        `Send ${names.length === 1 ? "the value" : "these values in order"}: <code>${names.map(escapeHtml).join(" ")}</code>.\nUse /cancel to stop.`,
+      );
+    } else {
+      await sendMessage(
+        chatId,
+        `This command needs ${names.length} value(s): <code>/${escapeHtml(endpoint.command_name)}${names.length ? ` ${names.map((name) => `<${escapeHtml(name)}>`).join(" ")}` : ""}</code>.`,
+      );
+    }
+    return;
+  }
+
+  await setBotUserState(botUser.id, "idle", { pending_endpoint_id: null } as any);
+  const settings = await getSettings();
+  if (endpoint.requires_membership && !(await isChatMember(Number(botUser.telegram_id), (settings as any).required_channel_id))) {
+    await sendMessage(chatId, "❌ Join the required channel first, then try this command again.");
+    return;
+  }
+
+  const params = Object.fromEntries(names.map((name, index) => [name, values[index]]));
+  const dedupeInput = `${botUser.id}\n${endpoint.id}\n${names.map((name) => `${name}=${params[name]}`).join("\n")}`;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(dedupeInput));
+  const dedupeKey = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const cost = Number(endpoint.cost_per_request ?? 0);
+  const reservationResult = await supabaseAdmin.rpc("consume_endpoint_request", {
+    p_user: botUser.id,
+    p_endpoint: endpoint.id,
+    p_dedupe_key: dedupeKey,
+    p_cost: cost,
+    p_trial_limit: Math.max(0, Number((settings as any).free_trial_requests ?? 1)),
+  });
+  if (reservationResult.error) {
+    console.error("[api command] request reservation failed:", reservationResult.error.message);
+    await sendMessage(chatId, "This request couldn't be started right now. Please try again later.");
+    return;
+  }
+  const reservation = reservationResult.data as any;
+  if (reservation?.decision === "duplicate") {
+    await sendMessage(chatId, "This same request was already submitted today. Change a value or try again tomorrow.");
+    return;
+  }
+  if (reservation?.decision === "insufficient") {
+    await sendMessage(chatId, `❌ Not enough balance. This request costs ${fmtUsd(cost)}; your balance is ${fmtUsd(reservation.balance)}.`);
+    return;
+  }
+  if (reservation?.decision !== "ok" || !reservation.log_id) {
+    await sendMessage(chatId, escapeHtml(String(reservation?.error ?? "This command is currently unavailable.")));
+    return;
+  }
+
+  let result: any;
+  try {
+    result = await callApiEndpoint(endpoint as any, provider as any, params);
+  } catch (error) {
+    console.error("[api command] provider request failed:", error);
+    result = { ok: false, status: 0, data: null, text: "", durationMs: 0, error: "The provider request failed." };
+  }
+
+  if (!result.ok) {
+    const release = await supabaseAdmin.rpc("release_endpoint_request", { p_log_id: reservation.log_id });
+    if (release.error) console.error("[api command] failed to release request:", release.error.message);
+    await sendMessage(
+      chatId,
+      `❌ ${escapeHtml(result.error ?? `Provider request failed${result.status ? ` (HTTP ${result.status})` : ""}.`)}${release.error ? " An administrator has been notified about the billing status." : " Your request allowance or charge was restored."}`,
+    );
+    return;
+  }
+
+  const { error: logError } = await supabaseAdmin
+    .from("api_request_logs")
+    .update({
+      params,
+      status_code: result.status || null,
+      ok: true,
+      error: null,
+      response_excerpt: String(result.text ?? "").slice(0, 2000),
+      cost_usd: cost,
+      duration_ms: result.durationMs,
+    })
+    .eq("id", reservation.log_id);
+  if (logError) console.error("[api command] response log update failed:", logError.message);
+
+  const receipt = reservation.used_trial
+    ? "🆓 Free request used."
+    : `💳 Charged ${fmtUsd(reservation.charged)}.`;
+  await sendMessage(
+    chatId,
+    `${formatApiResponse(result)}\n\n${receipt}${logError ? "\nRequest completed; usage history may be delayed." : ""}`,
+  );
+}
+
 async function handleAdminBlockCommand(chatId: number | string, text: string) {
   const [cmd, ...rest] = text.trim().split(/\s+/);
   if (cmd === "/blocked") {
