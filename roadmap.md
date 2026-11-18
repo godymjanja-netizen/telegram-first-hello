@@ -4,4 +4,4 @@
 - [x] Register channel additions securely and verify notification logic.
 - [x] Remove the BIN-search button from the Telegram main menu; keep direct `/bin` access.
 - [x] Confirm the saved `TELEGRAM_BOT_TOKEN` is available to the Telegram bot.
-- [ ] Restore the missing Telegram command handlers and validate the preview build.
+- [x] Restore the Telegram webhook and command menu; verify the published handler and webhook status.
