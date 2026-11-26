@@ -838,14 +838,10 @@ async function showProductDetail(
   await editMessage(
     chatId,
     messageId,
-    `<b>${escapeHtml(p.name)}</b>${p.description ? "\n" + escapeHtml(p.description) : ""}${binBlock}\n\nPrice: <b>${fmtUsd(p.price_usd)}</b>` +
-      (isBinProduct(p) ? "" : `\n<i>Prefer a specific BIN? Tap 🔍 Choose BIN.</i>`),
+    `<b>${escapeHtml(p.name)}</b>${p.description ? "\n" + escapeHtml(p.description) : ""}${binBlock}\n\nPrice: <b>${fmtUsd(p.price_usd)}</b>`,
     {
       reply_markup: {
         inline_keyboard: [
-          ...(isBinProduct(p)
-            ? []
-            : [[{ text: "🔍 Choose BIN", callback_data: "menu:search" }]]),
           [
             { text: `💳 Buy Now — ${fmtUsd(p.price_usd)}`, callback_data: `buy:${p.id}` },
             { text: "🛒 Add to Cart", callback_data: `cart:add:${p.id}` },
