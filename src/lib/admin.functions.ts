@@ -1065,3 +1065,41 @@ export const listProspects = createServerFn({ method: "GET" })
       (a, b) => new Date(b.last_at).getTime() - new Date(a.last_at).getTime(),
     );
   });
+
+// Reconnect the configured Telegram bot without exposing its token.
+export const reconnectTelegramBot = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context);
+    const { tgCall, syncBotCommands } = await import("@/lib/telegram.server");
+    const webhookUrl =
+      "https://telegram-first-hello.lovable.app/api/public/telegram/webhook";
+    const allowedUpdates = [
+      "message",
+      "edited_message",
+      "channel_post",
+      "edited_channel_post",
+      "callback_query",
+      "my_chat_member",
+    ];
+
+    const webhook = await tgCall("setWebhook", {
+      url: webhookUrl,
+      allowed_updates: allowedUpdates,
+    });
+    if (webhook?.ok !== true) {
+      throw new Error(webhook?.description ?? "Telegram could not connect the bot.");
+    }
+
+    const commands = await syncBotCommands();
+    if (commands?.ok !== true) {
+      throw new Error(commands?.description ?? "Telegram could not refresh the bot commands.");
+    }
+
+    const info = await tgCall("getWebhookInfo", {});
+    if (info?.ok !== true || info.result?.url !== webhookUrl) {
+      throw new Error("Telegram did not confirm the bot connection.");
+    }
+
+    return { ok: true };
+  });

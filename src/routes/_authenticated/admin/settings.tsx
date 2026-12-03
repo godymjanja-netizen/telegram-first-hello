@@ -12,6 +12,7 @@ import {
   updateAdminSettings,
   rotateSyncSecret,
   broadcastToChannel,
+  reconnectTelegramBot,
 } from "@/lib/admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/settings")({
@@ -32,6 +33,7 @@ function SettingsPage() {
   const updateFn = useServerFn(updateAdminSettings);
   const rotateFn = useServerFn(rotateSyncSecret);
   const broadcastFn = useServerFn(broadcastToChannel);
+  const reconnectFn = useServerFn(reconnectTelegramBot);
   const { data } = useQuery({
     queryKey: ["admin-settings"],
     queryFn: () => getFn(),
@@ -99,11 +101,28 @@ function SettingsPage() {
     onError: (e: any) => toast.error(e?.message ?? "Failed"),
   });
 
+  const reconnect = useMutation({
+    mutationFn: () => reconnectFn(),
+    onSuccess: () => toast.success("Bot reconnected. Send /start in Telegram to open the menu."),
+    onError: (e: any) => toast.error(e?.message ?? "Could not reconnect the bot"),
+  });
+
   const syncSecret = (data as any)?.sync_secret ?? "";
 
   return (
     <div>
       <h1 className="text-2xl font-semibold">Settings</h1>
+      <div className="mt-6 max-w-xl rounded-lg border bg-card p-6 space-y-3">
+        <div>
+          <h2 className="text-lg font-semibold">Telegram bot</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Restore the bot connection and refresh its command menu using the saved token.
+          </p>
+        </div>
+        <Button onClick={() => reconnect.mutate()} disabled={reconnect.isPending}>
+          {reconnect.isPending ? "Reconnecting…" : "Reconnect bot"}
+        </Button>
+      </div>
       <div className="mt-6 max-w-xl rounded-lg border bg-card p-6 space-y-4">
         <div>
           <Label>BTC deposit address</Label>
