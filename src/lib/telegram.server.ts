@@ -1,4 +1,5 @@
 // Server-only Telegram helpers. Never import from client code.
+import { createHash, timingSafeEqual } from "crypto";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
 const TG_API = "https://api.telegram.org";
@@ -10,6 +11,19 @@ function token() {
   const t = process.env.TELEGRAM_BOT_TOKEN;
   if (!t) throw new Error("TELEGRAM_BOT_TOKEN not configured");
   return t;
+}
+
+export function telegramWebhookSecret() {
+  return createHash("sha256")
+    .update(`telegram-webhook:${token()}`)
+    .digest("base64url");
+}
+
+export function isTelegramWebhookSecretValid(actual: string | null) {
+  if (!actual) return false;
+  const expectedBytes = Buffer.from(telegramWebhookSecret());
+  const actualBytes = Buffer.from(actual);
+  return actualBytes.length === expectedBytes.length && timingSafeEqual(actualBytes, expectedBytes);
 }
 
 // Telegram channel/supergroup IDs must be negative and start with -100.

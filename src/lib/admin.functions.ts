@@ -1071,7 +1071,15 @@ export const reconnectTelegramBot = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await assertAdmin(context);
-    const { tgCall, syncBotCommands } = await import("@/lib/telegram.server");
+    const { tgCall, syncBotCommands, telegramWebhookSecret } = await import("@/lib/telegram.server");
+    const identity = await tgCall("getMe", {});
+    if (identity?.ok !== true || !identity.result?.username) {
+      throw new Error(identity?.description ?? "Telegram could not identify the saved bot token.");
+    }
+    const botUsername = String(identity.result.username).toLowerCase();
+    if (botUsername !== "elite2shopbot") {
+      throw new Error(`The saved token belongs to @${identity.result.username}, not @elite2shopbot. Update TELEGRAM_BOT_TOKEN with the @elite2shopbot token, then try again.`);
+    }
     const webhookUrl =
       "https://telegram-first-hello.lovable.app/api/public/telegram/webhook";
     const allowedUpdates = [
@@ -1086,6 +1094,7 @@ export const reconnectTelegramBot = createServerFn({ method: "POST" })
     const webhook = await tgCall("setWebhook", {
       url: webhookUrl,
       allowed_updates: allowedUpdates,
+      secret_token: telegramWebhookSecret(),
     });
     if (webhook?.ok !== true) {
       throw new Error(webhook?.description ?? "Telegram could not connect the bot.");
@@ -1101,5 +1110,5 @@ export const reconnectTelegramBot = createServerFn({ method: "POST" })
       throw new Error("Telegram did not confirm the bot connection.");
     }
 
-    return { ok: true };
+    return { ok: true, botUsername: identity.result.username, botId: identity.result.id };
   });

@@ -103,7 +103,7 @@ function SettingsPage() {
 
   const reconnect = useMutation({
     mutationFn: () => reconnectFn(),
-    onSuccess: () => toast.success("Bot reconnected. Send /start in Telegram to open the menu."),
+    onSuccess: (result: any) => toast.success(`@${result?.botUsername ?? "elite2shopbot"} connected. Send /start to open its menu.`),
     onError: (e: any) => toast.error(e?.message ?? "Could not reconnect the bot"),
   });
 
@@ -116,11 +116,11 @@ function SettingsPage() {
         <div>
           <h2 className="text-lg font-semibold">Telegram bot</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Restore the bot connection and refresh its command menu using the saved token.
+            This connection accepts updates only from @elite2shopbot. The saved token is checked before its webhook and command menu are refreshed.
           </p>
         </div>
         <Button onClick={() => reconnect.mutate()} disabled={reconnect.isPending}>
-          {reconnect.isPending ? "Reconnecting…" : "Reconnect bot"}
+          {reconnect.isPending ? "Checking bot…" : "Verify & reconnect @elite2shopbot"}
         </Button>
       </div>
       <div className="mt-6 max-w-xl rounded-lg border bg-card p-6 space-y-4">

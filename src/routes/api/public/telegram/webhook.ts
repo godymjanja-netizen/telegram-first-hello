@@ -1,5 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { createHash } from "crypto";
 import {
   sendMessage,
   answerCallback,
@@ -20,6 +19,7 @@ import {
   trackProspect,
   isChatMember,
   syncBotCommands,
+  isTelegramWebhookSecretValid,
 } from "@/lib/telegram.server";
 import {
   callApiEndpoint,
@@ -34,6 +34,9 @@ export const Route = createFileRoute("/api/public/telegram/webhook")({
       POST: async ({ request }) => {
         if (!process.env.TELEGRAM_BOT_TOKEN) {
           return new Response("Bot token not configured", { status: 500 });
+        }
+        if (!isTelegramWebhookSecretValid(request.headers.get("X-Telegram-Bot-Api-Secret-Token"))) {
+          return new Response("Unauthorized", { status: 401 });
         }
 
         let update: any;
